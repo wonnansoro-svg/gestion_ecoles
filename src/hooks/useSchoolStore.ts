@@ -545,6 +545,17 @@ export function useSchoolStore(isOnline: boolean) {
     [commitOrQueue]
   );
 
+  const deleteGrade = useCallback(
+    async (gradeId: string) => {
+      setDataset((prev) => ({
+        ...prev,
+        grades: prev.grades.filter((g) => g.id !== gradeId),
+      }));
+      return commitOrQueue({ collection: 'grades', docId: gradeId, type: 'delete' });
+    },
+    [commitOrQueue]
+  );
+
   const upsertAttendance = useCallback(
     async (record: AttendanceRecord) => {
       setDataset((prev) => ({
@@ -615,6 +626,7 @@ export function useSchoolStore(isOnline: boolean) {
     upsertStudent,
     deleteStudent,
     upsertGrade,
+    deleteGrade,
     upsertAttendance,
     upsertFee,
     addMessage,

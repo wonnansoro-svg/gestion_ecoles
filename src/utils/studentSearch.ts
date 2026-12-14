@@ -56,3 +56,26 @@ export function computeAge(iso: string, reference: Date = new Date()): number | 
   if (beforeBirthday) age--;
   return age;
 }
+
+/** Returns an error kind for an enrollment birth date, or null when it is valid (age 2–30). */
+export function validateBirthDate(iso: string, today: Date = new Date()): 'required' | 'invalid' | null {
+  if (!iso) return 'required';
+  const age = computeAge(iso, today);
+  const todayIso = today.toISOString().slice(0, 10);
+  if (iso > todayIso || age === null || age < 2 || age > 30) return 'invalid';
+  return null;
+}
+
+/** First "<prefix>-<n>" matricule, counting up from `start`, not used by any student. */
+export function generateUniqueMatricule(students: Student[], prefix: string, start: number): string {
+  const taken = new Set(students.map((s) => normalizeSearchText(s.matricule)));
+  let n = start;
+  let candidate = `${prefix}-${n}`;
+  while (taken.has(normalizeSearchText(candidate))) candidate = `${prefix}-${++n}`;
+  return candidate;
+}
+
+export function isMatriculeTaken(students: Student[], matricule: string): boolean {
+  const m = normalizeSearchText(matricule);
+  return students.some((s) => normalizeSearchText(s.matricule) === m);
+}

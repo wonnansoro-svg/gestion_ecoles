@@ -6,6 +6,7 @@ import {
   ClipboardCheck,
   CreditCard,
   FileText,
+  GraduationCap,
   Globe,
   LayoutDashboard,
   LogIn,
@@ -31,6 +32,7 @@ import { FeesModuleView } from './components/FeesModuleView';
 import { GradeEntryView } from './components/GradeEntryView';
 import { MessagingView } from './components/MessagingView';
 import { ParentPortalView } from './components/ParentPortalView';
+import { PrimarySchoolView } from './components/PrimarySchoolView';
 import { ReportCardView } from './components/ReportCardView';
 import { SchoolSetupView } from './components/SchoolSetupView';
 import { WindowsInstallModal } from './components/WindowsInstallModal';
@@ -148,6 +150,7 @@ export default function App() {
     { id: 'school', label: t.nav.school, icon: <Building2 className="w-4 h-4" /> },
     { id: 'grades', label: t.nav.grades, icon: <BookOpen className="w-4 h-4" /> },
     { id: 'averages', label: t.nav.averages, icon: <Calculator className="w-4 h-4" /> },
+    { id: 'primary', label: t.nav.primary, icon: <GraduationCap className="w-4 h-4" /> },
     { id: 'bulletins', label: t.nav.bulletins, icon: <FileText className="w-4 h-4" /> },
     { id: 'roster', label: t.nav.roster, icon: <Table2 className="w-4 h-4" /> },
     { id: 'attendance', label: t.nav.attendance, icon: <ClipboardCheck className="w-4 h-4" /> },
@@ -577,6 +580,34 @@ export default function App() {
                   setSelectedClassId(classId);
                   setActiveTab(tab);
                 }}
+              />
+            ) : activeTab === 'primary' ? (
+              <PrimarySchoolView
+                dataset={store.dataset}
+                lang={lang}
+                selectedClassId={effectiveClassId}
+                onSelectClass={setSelectedClassId}
+                selectedTerm={selectedTerm}
+                onSelectTerm={setSelectedTerm}
+                onUpsertClass={async (c) => {
+                  await store.upsertClass(c);
+                }}
+                onUpsertSubject={async (s) => {
+                  await store.upsertSubject(s);
+                }}
+                onDeleteSubject={async (id) => {
+                  await store.deleteSubject(id);
+                }}
+                onUpsertStudent={async (st) => {
+                  await store.upsertStudent(st);
+                }}
+                onUpsertGrade={async (g) => {
+                  await store.upsertGrade(g);
+                }}
+                onDeleteGrade={async (id) => {
+                  await store.deleteGrade(id);
+                }}
+                onToast={showToast}
               />
             ) : activeTab === 'bulletins' ? (
               <ReportCardView

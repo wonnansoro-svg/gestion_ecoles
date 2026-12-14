@@ -4,9 +4,10 @@ import { AppDataset } from '../data/defaultSeed';
 import { getTranslations } from '../i18n';
 import { ClassStatistics, Language, StudentTermResult, Term } from '../types';
 import { formatRank } from '../utils/calculations';
-import { exportClassRosterExcel, exportClassRosterPDF } from '../utils/exports';
+import { exportClassRosterExcel, exportClassRosterPDF, joinParts } from '../utils/exports';
 import { studentMatchesQuery } from '../utils/studentSearch';
 import { StudentSearchInput } from './StudentSearchInput';
+import { OfficialLetterhead } from './OfficialLetterhead';
 
 interface ClassRosterViewProps {
   dataset: AppDataset;
@@ -91,7 +92,7 @@ export const ClassRosterView: React.FC<ClassRosterViewProps> = ({
               <button
                 type="button"
                 onClick={() => exportClassRosterPDF(school, schoolClass, results, stats, selectedTerm, lang)}
-                className="min-h-[44px] inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 whitespace-nowrap shrink-0"
+                className="min-h-[44px] inline-flex items-center gap-2 rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 whitespace-nowrap shrink-0"
               >
                 <Download className="w-4 h-4" />
                 {t.common.exportPdf}
@@ -109,7 +110,7 @@ export const ClassRosterView: React.FC<ClassRosterViewProps> = ({
                     lang
                   )
                 }
-                className="min-h-[44px] inline-flex items-center gap-2 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 whitespace-nowrap shrink-0"
+                className="min-h-[44px] inline-flex items-center gap-2 rounded-lg bg-primary-700 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-800 whitespace-nowrap shrink-0"
               >
                 <FileSpreadsheet className="w-4 h-4" />
                 {t.common.exportExcel}
@@ -121,10 +122,11 @@ export const ClassRosterView: React.FC<ClassRosterViewProps> = ({
 
       {/* Printable Roster Sheet */}
       <div className="print-sheet bg-white border border-slate-200 rounded-xl p-6 space-y-5">
+        <OfficialLetterhead leftLines={["Ministère de l'Éducation Nationale", school.drren, school.ief]} rightLines={["République de Côte d'Ivoire", "Union – Discipline – Travail", `Année scolaire ${school.academicYear}`]} />
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-slate-200 pb-4">
           <div>
             <p className="text-xs text-slate-500">
-              {school.country} · {school.region} · {school.drren} · {school.ief}
+              {joinParts([school.country, school.region], ' · ')}
             </p>
             <h2 className="text-lg font-bold text-slate-900 mt-0.5">
               {school.name} — {t.common.classLabel} {schoolClass?.name}
@@ -150,13 +152,13 @@ export const ClassRosterView: React.FC<ClassRosterViewProps> = ({
           </div>
           <div>
             <span className="text-xs text-slate-500 block">{t.bulletins.classGeneralAvg}</span>
-            <span className="font-mono-num font-bold text-blue-700">
+            <span className="font-mono-num font-bold text-primary-700">
               {stats.classAverage?.toFixed(2) ?? '—'} / 20
             </span>
           </div>
           <div>
             <span className="text-xs text-slate-500 block">{t.dashboard.passRate}</span>
-            <span className="font-mono-num font-bold text-emerald-700">{stats.passRate}%</span>
+            <span className="font-mono-num font-bold text-primary-700">{stats.passRate}%</span>
           </div>
           <div>
             <span className="text-xs text-slate-500 block">{t.bulletins.highestAvg}</span>
@@ -207,7 +209,7 @@ export const ClassRosterView: React.FC<ClassRosterViewProps> = ({
                   <td className="py-2.5 px-3 text-right font-mono-num">
                     {r.termAverages.term3?.toFixed(2) ?? '—'}
                   </td>
-                  <td className="py-2.5 px-3 text-right font-mono-num font-bold text-blue-700">
+                  <td className="py-2.5 px-3 text-right font-mono-num font-bold text-primary-700">
                     {r.termAverages.annual?.toFixed(2) ?? '—'}
                   </td>
                   <td className="py-2.5 px-3 text-xs font-medium text-slate-700">

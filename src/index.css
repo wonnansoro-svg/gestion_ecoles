@@ -1,22 +1,207 @@
 @import "tailwindcss";
 
+/*
+ * EduNote Pro design tokens — colours of the Côte d'Ivoire flag.
+ * primary = green (#009E60): actions, success, admitted. White text passes 4.5:1 from 600 up.
+ * accent  = orange (#F77F00): highlights, active states, secondary CTAs (use dark text on 400–500).
+ */
+@theme {
+  --color-primary-50: #e8f8f0;
+  --color-primary-100: #c6eedb;
+  --color-primary-200: #91dcbc;
+  --color-primary-300: #55c596;
+  --color-primary-400: #1fae75;
+  --color-primary-500: #009e60;
+  --color-primary-600: #008751;
+  --color-primary-700: #006e43;
+  --color-primary-800: #005737;
+  --color-primary-900: #00452c;
+  --color-primary-950: #002a1b;
+
+  --color-accent-50: #fff5eb;
+  --color-accent-100: #ffe6cc;
+  --color-accent-200: #ffcc99;
+  --color-accent-300: #ffad5c;
+  --color-accent-400: #ff9529;
+  --color-accent-500: #f77f00;
+  --color-accent-600: #d96f00;
+  --color-accent-700: #b35a00;
+  --color-accent-800: #8c4700;
+  --color-accent-900: #6b3600;
+  --color-accent-950: #3d1f00;
+
+  --color-canvas: #f6f7f4;
+
+  --font-sans: 'DM Sans', system-ui, -apple-system, sans-serif;
+  --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+
+  --animate-fade-in-up: fade-in-up 0.35s ease-out both;
+
+  @keyframes fade-in-up {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+}
+
 @layer base {
   body {
-    font-family: 'DM Sans', system-ui, -apple-system, sans-serif;
+    font-family: var(--font-sans);
+    background-color: var(--color-canvas);
   }
 
-  h1, h2, h3, h4, .font-display {
-    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  h1,
+  h2,
+  h3,
+  h4,
+  .font-display {
+    font-family: var(--font-display);
+    letter-spacing: -0.01em;
   }
 
   .font-mono-num {
     font-family: 'IBM Plex Mono', ui-monospace, monospace;
     font-variant-numeric: tabular-nums;
   }
+
+  /* Visible keyboard focus everywhere, in the flag orange. */
+  :focus-visible {
+    outline: 2px solid var(--color-accent-500);
+    outline-offset: 2px;
+  }
+
+  input:not([type='checkbox']):not([type='radio']),
+  select,
+  textarea {
+    transition:
+      border-color 0.15s ease,
+      box-shadow 0.15s ease,
+      background-color 0.15s ease;
+  }
+
+  input:not([type='checkbox']):not([type='radio']):focus,
+  select:focus,
+  textarea:focus {
+    outline: none;
+    border-color: var(--color-primary-500);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary-500) 20%, transparent);
+  }
+
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+
+  ::selection {
+    background: var(--color-accent-100);
+    color: var(--color-accent-950);
+  }
 }
 
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
+@layer components {
+  /* Surfaces */
+  .card {
+    @apply bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_2px_rgba(16,24,20,0.04),0_4px_16px_-8px_rgba(16,24,20,0.08)];
+  }
+
+  .card-hover {
+    @apply transition duration-200 hover:-translate-y-0.5 hover:shadow-[0_2px_4px_rgba(16,24,20,0.05),0_12px_28px_-12px_rgba(0,69,44,0.25)];
+  }
+
+  /* Buttons */
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 min-h-[44px] px-4 rounded-xl text-sm font-semibold whitespace-nowrap transition active:scale-[0.98] disabled:opacity-50 disabled:pointer-events-none;
+  }
+
+  .btn-primary {
+    @apply bg-primary-600 text-white shadow-sm shadow-primary-900/20 hover:bg-primary-700;
+  }
+
+  .btn-accent {
+    @apply bg-accent-500 text-slate-950 shadow-sm shadow-accent-900/20 hover:bg-accent-400;
+  }
+
+  .btn-ghost {
+    @apply bg-white text-slate-800 border border-slate-300 hover:bg-slate-50 hover:border-slate-400;
+  }
+}
+
+@layer utilities {
+  /* Orange – white – green, as on the flag. */
+  .ci-flag-stripe {
+    background: linear-gradient(
+      90deg,
+      var(--color-accent-500) 0 33.33%,
+      #ffffff 33.33% 66.66%,
+      var(--color-primary-500) 66.66% 100%
+    );
+  }
+
+  .ci-flag-dots {
+    display: inline-block;
+    width: 18px;
+    height: 6px;
+    vertical-align: middle;
+    border-radius: 9999px;
+    background: linear-gradient(
+      90deg,
+      var(--color-accent-500) 0 33.33%,
+      #e2e8f0 33.33% 66.66%,
+      var(--color-primary-500) 66.66% 100%
+    );
+  }
+
+  .sidebar-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .print-color-exact {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}
+
+/* Smooth hover lift on every white card used across the views. */
+main .bg-white.border.rounded-xl {
+  @apply transition-shadow duration-200;
+}
+
+main .bg-white.border.rounded-xl:hover {
+  box-shadow: 0 6px 24px -12px rgba(0, 69, 44, 0.18);
+}
+
+/* Page titles: small orange-to-green marker, echoing the flag. */
+main h1.text-xl {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+main h1.text-xl::before {
+  content: '';
+  flex: none;
+  width: 5px;
+  height: 1.3em;
+  border-radius: 9999px;
+  background: linear-gradient(180deg, var(--color-accent-500), var(--color-primary-500));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 
 @media print {
@@ -49,5 +234,12 @@
     margin: 0 !important;
     width: 100% !important;
     max-width: 100% !important;
+  }
+
+  /* Keep the flag colours and coloured headers on printed bulletins. */
+  .ci-flag-stripe,
+  .print-color-exact {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
 }

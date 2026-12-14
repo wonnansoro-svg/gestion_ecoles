@@ -80,7 +80,7 @@ export const MessagingView: React.FC<MessagingViewProps> = ({
           <h1 className="text-xl font-bold text-slate-900">{t.messages.title}</h1>
           <p className="text-sm text-slate-600 mt-0.5">{t.messages.subtitle}</p>
         </div>
-        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
+        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary-700">
           <Lock className="w-4 h-4" />
           {lang === 'fr' ? 'Canal chiffré TLS · Accès restreint' : 'TLS Encrypted · Role-Scoped'}
         </span>
@@ -104,7 +104,7 @@ export const MessagingView: React.FC<MessagingViewProps> = ({
                   onClick={() => setActiveStudentId(st.id)}
                   className={`w-full text-left p-3 rounded-lg transition border ${
                     active
-                      ? 'bg-blue-50 border-blue-200'
+                      ? 'bg-primary-50 border-primary-200'
                       : 'bg-white border-transparent hover:bg-slate-50'
                   }`}
                 >
@@ -153,13 +153,13 @@ export const MessagingView: React.FC<MessagingViewProps> = ({
                         <div
                           className={`max-w-[80%] rounded-xl px-4 py-3 text-sm border ${
                             isMe
-                              ? 'bg-slate-900 text-white border-slate-900'
+                              ? 'bg-primary-700 text-white border-primary-700 shadow-sm'
                               : 'bg-white text-slate-800 border-slate-200'
                           }`}
                         >
                           <div
                             className={`text-[11px] mb-1 font-medium ${
-                              isMe ? 'text-slate-300' : 'text-slate-500'
+                              isMe ? 'text-primary-100' : 'text-slate-500'
                             }`}
                           >
                             {m.senderName} ·{' '}
@@ -185,7 +185,7 @@ export const MessagingView: React.FC<MessagingViewProps> = ({
                 />
                 <button
                   type="submit"
-                  className="min-h-[44px] inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 text-sm font-semibold text-white hover:bg-blue-700"
+                  className="min-h-[44px] inline-flex items-center gap-2 rounded-lg bg-primary-600 px-5 text-sm font-semibold text-white hover:bg-primary-700"
                 >
                   <Send className="w-4 h-4" />
                   {t.common.send}

@@ -91,7 +91,7 @@ export const SchoolSetupView: React.FC<SchoolSetupViewProps> = ({
 
   const handleAddSubject = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newSubName.trim()) return;
+    if (!newSubName.trim() || !currentClass) return;
     const coeff = Math.max(0.5, Math.min(20, Number(newSubCoeff) || 1));
     await onUpsertSubject({
       id: `sub-${Date.now()}`,
@@ -109,7 +109,7 @@ export const SchoolSetupView: React.FC<SchoolSetupViewProps> = ({
 
   const handleAddStudent = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!stuFirst.trim() || !stuLast.trim()) return;
+    if (!stuFirst.trim() || !stuLast.trim() || !currentClass) return;
     if (!stuDob) {
       setStuError(t.school.dobRequired);
       return;
@@ -174,7 +174,7 @@ export const SchoolSetupView: React.FC<SchoolSetupViewProps> = ({
           </div>
           <button
             type="submit"
-            className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-lg bg-slate-900 px-5 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 transition whitespace-nowrap shrink-0"
+            className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-lg bg-accent-500 px-5 py-2.5 text-sm font-semibold text-slate-950 hover:bg-accent-400 transition whitespace-nowrap shrink-0"
           >
             <Save className="w-4 h-4" />
             {t.common.save}
@@ -283,13 +283,18 @@ export const SchoolSetupView: React.FC<SchoolSetupViewProps> = ({
         <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
           <h2 className="text-base font-bold text-slate-900">{t.school.classesTitle}</h2>
           <div className="space-y-2.5">
+            {dataset.classes.length === 0 && (
+              <p className="rounded-xl border border-dashed border-accent-300 bg-accent-50 px-4 py-3 text-sm text-accent-900">
+                {t.school.noClassYet}
+              </p>
+            )}
             {dataset.classes.map((c) => (
               <div
                 key={c.id}
                 onClick={() => onSelectClass(c.id)}
                 className={`p-3.5 rounded-lg border cursor-pointer transition flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
                   c.id === selectedClassId
-                    ? 'border-blue-600 bg-blue-50/50'
+                    ? 'border-primary-600 bg-primary-50/50'
                     : 'border-slate-200 hover:border-slate-300 bg-white'
                 }`}
               >
@@ -311,9 +316,19 @@ export const SchoolSetupView: React.FC<SchoolSetupViewProps> = ({
             ))}
           </div>
 
-          <form onSubmit={handleAddClass} className="pt-3 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <form onSubmit={handleAddClass} className="pt-3 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5">
+            <select
+              value={newClassLevel}
+              onChange={(e) => setNewClassLevel(e.target.value)}
+              aria-label={t.school.level}
+              className="min-h-[44px] rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+            >
+              <option value="Collège">{t.school.levelCollege}</option>
+              <option value="Lycée">{t.school.levelLycee}</option>
+            </select>
             <input
               type="text"
+              required
               placeholder={t.school.className}
               value={newClassName}
               onChange={(e) => setNewClassName(e.target.value)}
@@ -321,6 +336,7 @@ export const SchoolSetupView: React.FC<SchoolSetupViewProps> = ({
             />
             <input
               type="text"
+              required
               placeholder={t.school.teacherName}
               value={newClassTeacher}
               onChange={(e) => setNewClassTeacher(e.target.value)}
@@ -328,7 +344,7 @@ export const SchoolSetupView: React.FC<SchoolSetupViewProps> = ({
             />
             <button
               type="submit"
-              className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
+              className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700"
             >
               <Plus className="w-4 h-4" />
               {t.school.addClass}
@@ -340,9 +356,10 @@ export const SchoolSetupView: React.FC<SchoolSetupViewProps> = ({
         <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-base font-bold text-slate-900">
-              {t.school.subjectsTitle} ({currentClass?.name})
+              {t.school.subjectsTitle} {currentClass ? `(${currentClass.name})` : ''}
             </h2>
           </div>
+          {!currentClass && <p className="text-sm text-slate-500">{t.school.createClassFirst}</p>}
 
           <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
             {classSubjects.map((sub) => (
@@ -422,7 +439,7 @@ export const SchoolSetupView: React.FC<SchoolSetupViewProps> = ({
             </div>
             <button
               type="submit"
-              className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-3 py-2 text-sm font-semibold text-white hover:bg-blue-700"
+              className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-lg bg-primary-600 px-3 py-2 text-sm font-semibold text-white hover:bg-primary-700"
             >
               <Plus className="w-4 h-4" />
               {t.common.add}
@@ -434,8 +451,9 @@ export const SchoolSetupView: React.FC<SchoolSetupViewProps> = ({
       {/* 3. Student Enrollment in Selected Class */}
       <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
         <h2 className="text-base font-bold text-slate-900">
-          {t.school.studentsTitle} — {currentClass?.name} ({classStudents.length})
+          {t.school.studentsTitle}{currentClass ? ` — ${currentClass.name} (${classStudents.length})` : ""}
         </h2>
+        {!currentClass && <p className="text-sm text-slate-500">{t.school.createClassFirst}</p>}
 
         <form onSubmit={handleAddStudent} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 p-4 rounded-xl bg-slate-50 border border-slate-200">
           <input
@@ -514,7 +532,7 @@ export const SchoolSetupView: React.FC<SchoolSetupViewProps> = ({
           />
           <button
             type="submit"
-            className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800"
+            className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-lg bg-accent-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-accent-400"
           >
             <Plus className="w-4 h-4" />
             {t.school.addStudent}
@@ -569,7 +587,7 @@ export const SchoolSetupView: React.FC<SchoolSetupViewProps> = ({
                   </td>
                   <td className="py-2.5 px-3 text-slate-700">{st.parentName}</td>
                   <td className="py-2.5 px-3 font-mono-num text-xs text-slate-600">{st.parentPhone || '—'}</td>
-                  <td className="py-2.5 px-3 font-mono-num text-xs font-semibold text-blue-700">
+                  <td className="py-2.5 px-3 font-mono-num text-xs font-semibold text-primary-700">
                     {st.parentAccessCode}
                   </td>
                   <td className="py-2.5 pl-3 text-right">

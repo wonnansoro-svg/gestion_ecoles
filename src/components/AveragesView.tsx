@@ -104,7 +104,7 @@ export const AveragesView: React.FC<AveragesViewProps> = ({
     <div className="space-y-5">
       <div className="bg-white border border-slate-200 rounded-xl p-5">
         <h1 className="text-xl font-bold text-slate-900 inline-flex items-center gap-2">
-          <Calculator className="w-5 h-5 text-blue-600" />
+          <Calculator className="w-5 h-5 text-primary-600" />
           {t.averages.title}
         </h1>
         <p className="text-sm text-slate-600 mt-0.5">{t.averages.subtitle}</p>
@@ -146,7 +146,7 @@ export const AveragesView: React.FC<AveragesViewProps> = ({
                   type="button"
                   onClick={() => onSelectStudent(s.id)}
                   className={`w-full text-left px-3 py-2.5 rounded-lg border transition ${
-                    active ? 'bg-blue-50 border-blue-200' : 'bg-white border-transparent hover:bg-slate-50'
+                    active ? 'bg-primary-50 border-primary-200' : 'bg-white border-transparent hover:bg-slate-50'
                   }`}
                 >
                   <span className="block text-sm font-semibold text-slate-900">
@@ -194,7 +194,7 @@ export const AveragesView: React.FC<AveragesViewProps> = ({
                   <button
                     type="button"
                     onClick={() => onOpenTab('bulletins', student.classId)}
-                    className="min-h-[40px] inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white hover:bg-slate-800 whitespace-nowrap"
+                    className="min-h-[40px] inline-flex items-center gap-1.5 rounded-lg bg-accent-500 px-3 text-xs font-semibold text-slate-950 hover:bg-accent-400 whitespace-nowrap"
                   >
                     <FileText className="w-3.5 h-3.5" />
                     {t.averages.openBulletin}
@@ -221,10 +221,10 @@ export const AveragesView: React.FC<AveragesViewProps> = ({
                     </div>
                   );
                 })}
-                <div className="bg-blue-600 text-white rounded-xl p-4">
-                  <p className="text-xs font-semibold text-blue-100">{t.averages.annualAverage}</p>
+                <div className="bg-primary-600 text-white rounded-xl p-4">
+                  <p className="text-xs font-semibold text-primary-100">{t.averages.annualAverage}</p>
                   <p className="text-2xl font-bold font-mono-num mt-1">{fmt(termAverages?.annual)}</p>
-                  <p className="text-xs text-blue-100 mt-0.5">
+                  <p className="text-xs text-primary-100 mt-0.5">
                     {termAverages?.annual !== null && termAverages?.annual !== undefined
                       ? getAppreciation(termAverages.annual)[lang]
                       : '—'}
@@ -262,7 +262,7 @@ export const AveragesView: React.FC<AveragesViewProps> = ({
                               {d?.score === null || d?.score === undefined ? '—' : d.score}
                             </td>
                           ))}
-                          <td className="py-2.5 px-4 text-right font-mono-num font-semibold text-blue-700">
+                          <td className="py-2.5 px-4 text-right font-mono-num font-semibold text-primary-700">
                             {fmt(annual)}
                           </td>
                         </tr>
@@ -276,7 +276,7 @@ export const AveragesView: React.FC<AveragesViewProps> = ({
                         <td className="py-3 px-3 text-right font-mono-num">{fmt(termAverages?.term1)}</td>
                         <td className="py-3 px-3 text-right font-mono-num">{fmt(termAverages?.term2)}</td>
                         <td className="py-3 px-3 text-right font-mono-num">{fmt(termAverages?.term3)}</td>
-                        <td className="py-3 px-4 text-right font-mono-num text-blue-700">
+                        <td className="py-3 px-4 text-right font-mono-num text-primary-700">
                           {fmt(termAverages?.annual)}
                         </td>
                       </tr>
@@ -355,7 +355,7 @@ export const AveragesView: React.FC<AveragesViewProps> = ({
                       <p className="text-xs text-slate-500 pt-1">{t.averages.formula}</p>
                       <p className="font-mono-num text-base font-bold text-slate-900">
                         {fmt(detail.totalWeightedPoints)} ÷ {detail.totalCoefficients} ={' '}
-                        <span className="text-blue-700">{fmt(detail.averageOn20)} / 20</span>
+                        <span className="text-primary-700">{fmt(detail.averageOn20)} / 20</span>
                       </p>
                     </div>
                   </>
@@ -364,11 +364,11 @@ export const AveragesView: React.FC<AveragesViewProps> = ({
                 )}
 
                 {gradedTerms.length > 0 && termAverages && (
-                  <div className="rounded-lg bg-blue-50 border border-blue-200 p-4 text-sm">
-                    <p className="text-xs text-blue-800">{t.averages.annualFormula}</p>
+                  <div className="rounded-lg bg-primary-50 border border-primary-200 p-4 text-sm">
+                    <p className="text-xs text-primary-800">{t.averages.annualFormula}</p>
                     <p className="font-mono-num text-base font-bold text-slate-900 mt-1">
                       ({gradedTerms.map((term) => fmt(termAverages[`term${term}` as const])).join(' + ')}) ÷{' '}
-                      {gradedTerms.length} = <span className="text-blue-700">{fmt(termAverages.annual)} / 20</span>
+                      {gradedTerms.length} = <span className="text-primary-700">{fmt(termAverages.annual)} / 20</span>
                     </p>
                   </div>
                 )}

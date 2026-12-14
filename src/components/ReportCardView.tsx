@@ -1,10 +1,11 @@
 import { Download, FileSpreadsheet, Printer } from 'lucide-react';
+import { OfficialLetterhead } from './OfficialLetterhead';
 import React, { useMemo, useState } from 'react';
 import { AppDataset } from '../data/defaultSeed';
 import { getTranslations } from '../i18n';
 import { ClassStatistics, Language, StudentTermResult, Term } from '../types';
 import { formatRank } from '../utils/calculations';
-import { exportAllReportCardsPDF, exportStudentReportCardPDF } from '../utils/exports';
+import { exportAllReportCardsPDF, exportStudentReportCardPDF, joinParts } from '../utils/exports';
 import { studentMatchesQuery } from '../utils/studentSearch';
 import { StudentSearchInput } from './StudentSearchInput';
 
@@ -114,7 +115,7 @@ export const ReportCardView: React.FC<ReportCardViewProps> = ({
               onClick={() =>
                 exportStudentReportCardPDF(school, schoolClass, activeResult, stats, selectedTerm, lang)
               }
-              className="min-h-[44px] inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 whitespace-nowrap shrink-0"
+              className="min-h-[44px] inline-flex items-center gap-2 rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 whitespace-nowrap shrink-0"
             >
               <Download className="w-4 h-4" />
               {t.common.exportPdf}
@@ -127,7 +128,7 @@ export const ReportCardView: React.FC<ReportCardViewProps> = ({
               onClick={() =>
                 exportAllReportCardsPDF(school, schoolClass, results, stats, selectedTerm, lang)
               }
-              className="min-h-[44px] inline-flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800 whitespace-nowrap shrink-0"
+              className="min-h-[44px] inline-flex items-center gap-2 rounded-lg bg-accent-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-accent-400 whitespace-nowrap shrink-0"
             >
               <FileSpreadsheet className="w-4 h-4" />
               {t.bulletins.exportAllPdf}
@@ -140,22 +141,20 @@ export const ReportCardView: React.FC<ReportCardViewProps> = ({
       {activeResult && schoolClass ? (
         <div className="print-sheet bg-white border border-slate-200 rounded-xl p-6 sm:p-8 max-w-4xl mx-auto shadow-sm">
           {/* Official School / Country / DRREN / IEF Header */}
-          <div className="bg-slate-900 text-white rounded-lg p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <OfficialLetterhead className="mb-4" leftLines={["Ministère de l'Éducation Nationale", school.drren, school.ief]} rightLines={["République de Côte d'Ivoire", "Union – Discipline – Travail", `Année scolaire ${school.academicYear}`]} />
+          <div className="ci-flag-stripe print-color-exact h-1.5 rounded-t-lg" aria-hidden="true" />
+          <div className="print-color-exact bg-gradient-to-br from-primary-800 to-primary-950 text-white rounded-b-lg p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
             <div>
-              <p className="text-xs text-slate-300">
-                {school.country} · {school.region}
-              </p>
-              <p className="text-xs text-slate-300 mt-0.5">
-                {school.drren} · {school.ief}
+              <p className="text-xs text-primary-100">
+                {joinParts([school.country, school.region], ' · ')}
               </p>
               <h2 className="text-xl font-bold mt-1.5">{school.name}</h2>
             </div>
             <div className="sm:text-right">
-              <p className="text-xs text-slate-300 font-mono-num">{school.academicYear}</p>
-              <p className="text-base font-bold mt-1">
+                            <p className="text-base font-bold mt-1">
                 {t.bulletins.officialHeader}
               </p>
-              <p className="text-sm text-blue-300 font-semibold">
+              <p className="text-sm text-accent-300 font-semibold">
                 {lang === 'fr' ? `Trimestre ${selectedTerm}` : `Term ${selectedTerm}`}
               </p>
             </div>
@@ -236,7 +235,7 @@ export const ReportCardView: React.FC<ReportCardViewProps> = ({
               </div>
               <div className="flex justify-between text-sm">
                 <span className="text-slate-600">{t.bulletins.studentAvg}</span>
-                <span className="font-mono-num font-bold text-blue-700 text-base">
+                <span className="font-mono-num font-bold text-primary-700 text-base">
                   {activeResult.averageOn20 !== null ? `${activeResult.averageOn20.toFixed(2)} / 20` : '—'}
                 </span>
               </div>
@@ -248,7 +247,7 @@ export const ReportCardView: React.FC<ReportCardViewProps> = ({
               </div>
               <div className="flex justify-between text-sm pt-1 border-t border-slate-200">
                 <span className="text-slate-600">{t.bulletins.decision}</span>
-                <span className="font-semibold text-emerald-700">
+                <span className="font-semibold text-primary-700">
                   {lang === 'fr' ? activeResult.appreciation.fr : activeResult.appreciation.en}
                 </span>
               </div>
@@ -266,7 +265,7 @@ export const ReportCardView: React.FC<ReportCardViewProps> = ({
               </div>
               <div className="flex justify-between text-sm">
                 <span className="text-slate-600">{t.bulletins.highestAvg}</span>
-                <span className="font-mono-num font-semibold text-emerald-700">
+                <span className="font-mono-num font-semibold text-primary-700">
                   {stats.highestAverage !== null ? `${stats.highestAverage.toFixed(2)} / 20` : '—'}
                 </span>
               </div>

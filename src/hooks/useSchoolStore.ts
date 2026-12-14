@@ -16,7 +16,7 @@ import {
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DocumentReference } from 'firebase/firestore';
-import { AppDataset, createInitialDataset } from '../data/defaultSeed';
+import { AppDataset, createInitialDataset, isDemoRecord, isDemoSchool, purgeDemoData } from '../data/defaultSeed';
 import { auth, db, googleProvider, handleFirestoreError, OperationType } from '../firebase';
 import {
   AttendanceRecord,
@@ -34,13 +34,17 @@ import {
 const STORAGE_DATA_KEY = 'edunote_dataset_v1';
 const STORAGE_QUEUE_KEY = 'edunote_pending_ops_v1';
 
+/** Stored in Firestore for required school fields left empty (the rules need non-empty strings). */
+const SCHOOL_PLACEHOLDER = '—';
+
 function loadLocalDataset(): AppDataset {
   try {
     const raw = localStorage.getItem(STORAGE_DATA_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as AppDataset;
       if (parsed && parsed.school && Array.isArray(parsed.classes)) {
-        return parsed;
+        // Drop the demo dataset shipped by earlier versions.
+        return purgeDemoData(parsed).dataset;
       }
     }
   } catch {
@@ -53,7 +57,16 @@ function loadPendingQueue(): PendingSyncOp[] {
   try {
     const raw = localStorage.getItem(STORAGE_QUEUE_KEY);
     if (raw) {
-      return JSON.parse(raw) as PendingSyncOp[];
+      const ops = JSON.parse(raw) as PendingSyncOp[];
+      // Never push demo records to the cloud.
+      return ops.filter(
+        (op) =>
+          !isDemoRecord({
+            id: op.docId,
+            classId: op.payload?.classId as string | undefined,
+            studentId: op.payload?.studentId as string | undefined,
+          })
+      );
     }
   } catch {
     // ignore
@@ -169,15 +182,16 @@ export function useSchoolStore(isOnline: boolean) {
           const schoolId = sanitizeId(`school-${user.uid.slice(0, 12)}`);
           const local = loadLocalDataset();
 
+          const orPlaceholder = (v: string) => v.trim() || SCHOOL_PLACEHOLDER;
           const schoolPayload = {
             ownerId: user.uid,
-            name: local.school.name,
-            country: local.school.country,
-            region: local.school.region,
-            drren: local.school.drren,
-            ief: local.school.ief,
-            academicYear: local.school.academicYear,
-            directorName: local.school.directorName,
+            name: orPlaceholder(local.school.name),
+            country: orPlaceholder(local.school.country),
+            region: orPlaceholder(local.school.region),
+            drren: orPlaceholder(local.school.drren),
+            ief: orPlaceholder(local.school.ief),
+            academicYear: local.school.academicYear.trim() || '2026-2027',
+            directorName: orPlaceholder(local.school.directorName),
             phone: local.school.phone || '',
             email: local.school.email || '',
             currency: local.school.currency,
@@ -319,7 +333,23 @@ export function useSchoolStore(isOnline: boolean) {
         (snap) => {
           if (snap.exists()) {
             const d = snap.data() as Omit<School, 'id'>;
-            setDataset((prev) => ({ ...prev, school: { ...d, id: snap.id } }));
+            const school = { ...d, id: snap.id } as School;
+            // Show placeholders and the old demo school as empty fields to fill in.
+            const blankDemo = isDemoSchool(school);
+            const clean = (v: string | undefined) => (!v || v === SCHOOL_PLACEHOLDER || blankDemo ? '' : v);
+            setDataset((prev) => ({
+              ...prev,
+              school: {
+                ...school,
+                name: clean(school.name),
+                region: clean(school.region),
+                drren: clean(school.drren),
+                ief: clean(school.ief),
+                directorName: clean(school.directorName),
+                phone: blankDemo ? '' : school.phone,
+                email: blankDemo ? '' : school.email,
+              },
+            }));
           }
         },
         (error) => handleFirestoreError(error, OperationType.GET, `schools/${sid}`)
@@ -335,7 +365,13 @@ export function useSchoolStore(isOnline: boolean) {
       const u = onSnapshot(
         q,
         (snap) => {
-          const items = snap.docs.map((d) => ({ ...(d.data() as Omit<T, 'id'>), id: d.id } as T));
+          const all = snap.docs.map((d) => ({ ...(d.data() as Omit<T, 'id'>), id: d.id } as T));
+          // Delete demo records uploaded by earlier versions, and never show them.
+          const items = all.filter((item) => {
+            if (!isDemoRecord(item as { id: string; classId?: string; studentId?: string })) return true;
+            deleteDoc(doc(db, path, item.id)).catch(() => undefined);
+            return false;
+          });
           if (items.length > 0 || !snap.metadata.fromCache) {
             setDataset((prev) => ({ ...prev, [subName]: items }));
           }
@@ -468,7 +504,17 @@ export function useSchoolStore(isOnline: boolean) {
   const updateSchool = useCallback(
     async (school: School) => {
       setDataset((prev) => ({ ...prev, school }));
-      const { id: _id, ...payload } = school;
+      const { id: _id, ...rest } = school;
+      const fill = (v: string) => v.trim() || SCHOOL_PLACEHOLDER;
+      const payload = {
+        ...rest,
+        name: fill(rest.name),
+        country: fill(rest.country),
+        region: fill(rest.region),
+        drren: fill(rest.drren),
+        ief: fill(rest.ief),
+        directorName: fill(rest.directorName),
+      };
       return commitOrQueue({ collection: 'schools', docId: school.id, type: 'set', payload });
     },
     [commitOrQueue]

@@ -119,7 +119,7 @@ export const ProgressionChart: React.FC<ProgressionChartProps> = ({
                 x={xFor(i)}
                 y={yFor(v) + 15}
                 textAnchor="middle"
-                className="fill-emerald-700 text-[10px] font-mono-num font-semibold"
+                className="fill-primary-700 text-[10px] font-mono-num font-semibold"
               >
                 {v.toFixed(1)}
               </text>
@@ -135,7 +135,7 @@ export const ProgressionChart: React.FC<ProgressionChartProps> = ({
                 x={xFor(i)}
                 y={yFor(v) - 10}
                 textAnchor="middle"
-                className="fill-blue-700 text-[11px] font-mono-num font-bold"
+                className="fill-primary-700 text-[11px] font-mono-num font-bold"
               >
                 {v.toFixed(2)}
               </text>
@@ -146,11 +146,11 @@ export const ProgressionChart: React.FC<ProgressionChartProps> = ({
 
       <div className="mt-2 flex flex-wrap items-center gap-5 text-xs text-slate-600">
         <span className="inline-flex items-center gap-2">
-          <span className="inline-block w-4 h-0.5 bg-blue-600 rounded" />
+          <span className="inline-block w-4 h-0.5 bg-primary-600 rounded" />
           <span className="font-medium text-slate-800">{studentName}</span>
         </span>
         <span className="inline-flex items-center gap-2">
-          <span className="inline-block w-4 h-0.5 border-t-2 border-dashed border-emerald-600" />
+          <span className="inline-block w-4 h-0.5 border-t-2 border-dashed border-primary-600" />
           <span>{lang === 'fr' ? 'Moyenne Générale Classe' : 'Class General Average'}</span>
         </span>
         <span className="inline-flex items-center gap-2 text-slate-500">

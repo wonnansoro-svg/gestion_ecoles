@@ -192,7 +192,7 @@ export const FeesModuleView: React.FC<FeesModuleViewProps> = ({
 
         <button
           type="submit"
-          className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800"
+          className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-lg bg-accent-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-accent-400"
         >
           <Plus className="w-4 h-4" />
           {t.common.add}
@@ -230,7 +230,7 @@ export const FeesModuleView: React.FC<FeesModuleViewProps> = ({
                     <td className="py-3 px-3 text-right font-mono-num">
                       {fee.amountDue.toLocaleString()} {fee.currency}
                     </td>
-                    <td className="py-3 px-3 text-right font-mono-num font-semibold text-emerald-700">
+                    <td className="py-3 px-3 text-right font-mono-num font-semibold text-primary-700">
                       {fee.amountPaid.toLocaleString()} {fee.currency}
                     </td>
                     <td className="py-3 px-3 text-right font-mono-num font-semibold text-slate-900">
@@ -241,7 +241,7 @@ export const FeesModuleView: React.FC<FeesModuleViewProps> = ({
                       <span
                         className={
                           fee.status === 'paid'
-                            ? 'text-emerald-700'
+                            ? 'text-primary-700'
                             : fee.status === 'partial'
                             ? 'text-amber-700'
                             : 'text-red-600'
@@ -256,7 +256,7 @@ export const FeesModuleView: React.FC<FeesModuleViewProps> = ({
                           <button
                             type="button"
                             onClick={() => handlePayBalance(fee)}
-                            className="min-h-[38px] inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 whitespace-nowrap"
+                            className="min-h-[38px] inline-flex items-center gap-1.5 rounded-lg bg-primary-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-700 whitespace-nowrap"
                           >
                             <CreditCard className="w-3.5 h-3.5" />
                             {t.fees.payNow}

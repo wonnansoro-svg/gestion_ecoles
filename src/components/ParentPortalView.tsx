@@ -7,8 +7,6 @@ import { computeClassResults, formatRank } from '../utils/calculations';
 import { exportFeeReceiptPDF, exportStudentReportCardPDF } from '../utils/exports';
 import { sendBrowserPushNotification } from '../utils/pushNotifications';
 import { MessagingView } from './MessagingView';
-import { studentMatchesQuery } from '../utils/studentSearch';
-import { StudentSearchInput } from './StudentSearchInput';
 
 interface ParentPortalViewProps {
   dataset: AppDataset;
@@ -18,6 +16,8 @@ interface ParentPortalViewProps {
   onSendMessage: (msg: SchoolMessage) => Promise<void>;
   onToast: (msg: string) => void;
 }
+
+const UNLOCKED_KEY = 'edunote-parent-unlocked';
 
 export const ParentPortalView: React.FC<ParentPortalViewProps> = ({
   dataset,
@@ -29,21 +29,27 @@ export const ParentPortalView: React.FC<ParentPortalViewProps> = ({
 }) => {
   const t = getTranslations(lang);
   const [accessCode, setAccessCode] = useState('');
-  const [selectedStudentId, setSelectedStudentId] = useState<string>(() => {
-    if (userEmail) {
-      const matched = dataset.students.find(
-        (s) => s.parentEmail.toLowerCase() === userEmail.toLowerCase()
-      );
-      if (matched) return matched.id;
+  // A parent only sees children unlocked with their access code on this device,
+  // or linked to the Google e-mail they signed in with. Never the whole school.
+  const [unlockedIds, setUnlockedIds] = useState<string[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(UNLOCKED_KEY) || '[]') as string[];
+    } catch {
+      return [];
     }
-    return dataset.students[0]?.id || '';
   });
+  const [codeError, setCodeError] = useState(false);
+  const myChildren = useMemo(() => {
+    const email = userEmail?.toLowerCase();
+    return dataset.students.filter(
+      (s) => unlockedIds.includes(s.id) || (!!email && s.parentEmail.toLowerCase() === email)
+    );
+  }, [dataset.students, unlockedIds, userEmail]);
+  const [selectedStudentId, setSelectedStudentId] = useState<string>('');
   const [selectedTerm, setSelectedTerm] = useState<Term>(1);
   const [showChat, setShowChat] = useState(false);
-  const [search, setSearch] = useState('');
-  const matchingStudents = dataset.students.filter((s) => studentMatchesQuery(s, search));
 
-  const student = dataset.students.find((s) => s.id === selectedStudentId) ?? dataset.students[0];
+  const student = myChildren.find((s) => s.id === selectedStudentId) ?? myChildren[0];
   const schoolClass = dataset.classes.find((c) => c.id === student?.classId);
 
   const { results, stats } = useMemo(() => {
@@ -61,11 +67,21 @@ export const ParentPortalView: React.FC<ParentPortalViewProps> = ({
     const found = dataset.students.find(
       (s) => s.parentAccessCode.toLowerCase() === accessCode.trim().toLowerCase()
     );
-    if (found) {
-      setSelectedStudentId(found.id);
-      setAccessCode('');
-      onToast(`${found.firstName} ${found.lastName}`);
+    if (!found) {
+      setCodeError(true);
+      return;
     }
+    setCodeError(false);
+    const next = unlockedIds.includes(found.id) ? unlockedIds : [...unlockedIds, found.id];
+    setUnlockedIds(next);
+    try {
+      localStorage.setItem(UNLOCKED_KEY, JSON.stringify(next));
+    } catch {
+      /* storage unavailable: access lasts for this session */
+    }
+    setSelectedStudentId(found.id);
+    setAccessCode('');
+    onToast(`${found.firstName} ${found.lastName}`);
   };
 
   const handleOnlinePay = async (fee: TuitionFee) => {
@@ -101,73 +117,74 @@ export const ParentPortalView: React.FC<ParentPortalViewProps> = ({
               <input
                 type="text"
                 value={accessCode}
-                onChange={(e) => setAccessCode(e.target.value)}
+                onChange={(e) => {
+                  setAccessCode(e.target.value);
+                  setCodeError(false);
+                }}
                 placeholder={t.parentPortal.codePlaceholder}
-                className="min-h-[44px] pl-9 pr-3 rounded-lg border border-slate-300 text-xs font-mono-num w-52"
+                aria-invalid={codeError}
+                aria-label={t.parentPortal.codePlaceholder}
+                className={`min-h-[44px] pl-9 pr-3 rounded-lg border text-xs font-mono-num w-56 ${
+                  codeError ? 'border-red-400 bg-red-50' : 'border-slate-300'
+                }`}
               />
             </div>
             <button
               type="submit"
-              className="min-h-[44px] rounded-lg bg-slate-900 px-3.5 text-xs font-semibold text-white hover:bg-slate-800 whitespace-nowrap"
+              className="min-h-[44px] rounded-lg bg-accent-500 px-3.5 text-xs font-semibold text-slate-950 hover:bg-accent-400 whitespace-nowrap"
             >
               {t.parentPortal.unlockChild}
             </button>
           </form>
 
-          <StudentSearchInput
-            value={search}
-            onChange={(v) => {
-              setSearch(v);
-              const first = dataset.students.find((s) => studentMatchesQuery(s, v));
-              if (v.trim() && first) setSelectedStudentId(first.id);
-            }}
-            placeholder={t.common.search}
-            className="w-56"
-          />
-          <select
-            value={student?.id || ''}
-            onChange={(e) => setSelectedStudentId(e.target.value)}
-            className="min-h-[44px] rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium"
-          >
-            {student && !matchingStudents.some((s) => s.id === student.id) && (
-              <option value={student.id}>
-                {student.lastName.toUpperCase()} {student.firstName} · {student.matricule}
-              </option>
-            )}
-            {matchingStudents.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.lastName.toUpperCase()} {s.firstName} · {s.matricule} ({s.parentAccessCode})
-              </option>
-            ))}
-          </select>
+          {myChildren.length > 1 && (
+            <select
+              value={student?.id || ''}
+              onChange={(e) => setSelectedStudentId(e.target.value)}
+              aria-label={t.parentPortal.myChildren}
+              className="min-h-[44px] rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium"
+            >
+              {myChildren.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.lastName.toUpperCase()} {s.firstName} · {s.matricule}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
       </div>
+      {codeError && (
+        <p role="alert" className="-mt-3 text-sm font-semibold text-red-600">
+          {t.parentPortal.invalidCode}
+        </p>
+      )}
 
       {student && studentResult && schoolClass ? (
         <>
           {/* Student Overview Header */}
-          <div className="bg-slate-900 text-white rounded-xl p-6 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+          <div className="relative overflow-hidden bg-gradient-to-br from-primary-800 via-primary-900 to-primary-950 text-white rounded-2xl p-6 flex flex-col md:flex-row md:items-center md:justify-between gap-4 shadow-lg">
+            <div className="ci-flag-stripe absolute inset-x-0 top-0 h-1" aria-hidden="true" />
             <div>
-              <p className="text-xs text-slate-300">
+              <p className="text-xs text-primary-100">
                 {dataset.school.name} · {schoolClass.name} · {t.school.teacherName}: {schoolClass.teacherName}
               </p>
               <h2 className="text-2xl font-bold mt-1">
                 {student.lastName.toUpperCase()} {student.firstName}
               </h2>
-              <p className="text-xs text-slate-300 mt-1 font-mono-num">
+              <p className="text-xs text-primary-100 mt-1 font-mono-num">
                 {student.matricule} · {t.school.parentName}: {student.parentName}
               </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
-              <div className="inline-flex items-center p-1 bg-slate-800 rounded-lg">
+              <div className="inline-flex items-center p-1 bg-white/10 ring-1 ring-white/15 rounded-lg">
                 {([1, 2, 3] as Term[]).map((term) => (
                   <button
                     key={term}
                     type="button"
                     onClick={() => setSelectedTerm(term)}
                     className={`min-h-[36px] px-3 py-1 text-xs font-semibold rounded-md transition ${
-                      selectedTerm === term ? 'bg-white text-slate-900' : 'text-slate-300'
+                      selectedTerm === term ? 'bg-accent-500 text-slate-950' : 'text-primary-100 hover:text-white'
                     }`}
                   >
                     T{term}
@@ -187,7 +204,7 @@ export const ParentPortalView: React.FC<ParentPortalViewProps> = ({
                     lang
                   )
                 }
-                className="min-h-[44px] inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+                className="min-h-[44px] inline-flex items-center gap-2 rounded-lg bg-primary-600 px-4 py-2 text-xs font-semibold text-white hover:bg-primary-700"
               >
                 <Download className="w-4 h-4" />
                 {t.common.exportPdf}
@@ -196,7 +213,7 @@ export const ParentPortalView: React.FC<ParentPortalViewProps> = ({
               <button
                 type="button"
                 onClick={() => setShowChat(!showChat)}
-                className="min-h-[44px] inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
+                className="min-h-[44px] inline-flex items-center gap-2 rounded-lg bg-primary-600 px-4 py-2 text-xs font-semibold text-white hover:bg-primary-700"
               >
                 <MessageCircle className="w-4 h-4" />
                 {t.parentPortal.messageTeacher}
@@ -224,7 +241,7 @@ export const ParentPortalView: React.FC<ParentPortalViewProps> = ({
                 <h3 className="text-base font-bold text-slate-900">
                   {t.parentPortal.childOverview} — {lang === 'fr' ? `Trimestre ${selectedTerm}` : `Term ${selectedTerm}`}
                 </h3>
-                <div className="text-sm font-mono-num font-bold text-blue-700">
+                <div className="text-sm font-mono-num font-bold text-primary-700">
                   {studentResult.averageOn20 !== null ? `${studentResult.averageOn20.toFixed(2)} / 20` : '—'} ·{' '}
                   {formatRank(studentResult.rank, lang)} / {studentResult.totalStudents}
                 </div>
@@ -280,7 +297,7 @@ export const ParentPortalView: React.FC<ParentPortalViewProps> = ({
                       <div className="flex items-center justify-between">
                         <span
                           className={`text-xs font-bold ${
-                            fee.status === 'paid' ? 'text-emerald-700' : 'text-amber-700'
+                            fee.status === 'paid' ? 'text-primary-700' : 'text-amber-700'
                           }`}
                         >
                           {t.fees[fee.status]}
@@ -289,7 +306,7 @@ export const ParentPortalView: React.FC<ParentPortalViewProps> = ({
                           <button
                             type="button"
                             onClick={() => handleOnlinePay(fee)}
-                            className="min-h-[38px] inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
+                            className="min-h-[38px] inline-flex items-center gap-1.5 rounded-lg bg-primary-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-700"
                           >
                             <CreditCard className="w-3.5 h-3.5" />
                             {t.fees.payNow}
@@ -307,7 +324,7 @@ export const ParentPortalView: React.FC<ParentPortalViewProps> = ({
                                 lang
                               )
                             }
-                            className="text-xs font-semibold text-blue-600 hover:underline"
+                            className="text-xs font-semibold text-primary-600 hover:underline"
                           >
                             {t.fees.receipt}
                           </button>
@@ -330,7 +347,7 @@ export const ParentPortalView: React.FC<ParentPortalViewProps> = ({
                       <span
                         className={`font-bold ${
                           a.status === 'present'
-                            ? 'text-emerald-700'
+                            ? 'text-primary-700'
                             : a.status === 'absent'
                             ? 'text-red-600'
                             : 'text-amber-600'
@@ -346,8 +363,12 @@ export const ParentPortalView: React.FC<ParentPortalViewProps> = ({
           </div>
         </>
       ) : (
-        <div className="bg-white border border-slate-200 rounded-xl p-10 text-center text-slate-500">
-          {t.common.noData}
+        <div className="card p-10 text-center space-y-3">
+          <span className="mx-auto w-14 h-14 rounded-2xl bg-accent-100 text-accent-800 flex items-center justify-center">
+            <KeyRound className="w-6 h-6" />
+          </span>
+          <h2 className="text-lg font-bold text-slate-900">{t.parentPortal.lockedTitle}</h2>
+          <p className="text-sm text-slate-600 max-w-md mx-auto">{t.parentPortal.lockedText}</p>
         </div>
       )}
     </div>

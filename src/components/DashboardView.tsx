@@ -69,8 +69,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const recentNotifications: NotificationLog[] = dataset.notifications.slice(0, 4);
 
   const tierItems = [
-    { key: 'excellent', label: lang === 'fr' ? 'Très Bien (>=16)' : 'High Honors (>=16)', count: stats.tierCounts.excellent, color: 'bg-emerald-600' },
-    { key: 'good', label: lang === 'fr' ? 'Bien (14–15.9)' : 'Honors (14–15.9)', count: stats.tierCounts.good, color: 'bg-blue-600' },
+    { key: 'excellent', label: lang === 'fr' ? 'Très Bien (>=16)' : 'High Honors (>=16)', count: stats.tierCounts.excellent, color: 'bg-primary-600' },
+    { key: 'good', label: lang === 'fr' ? 'Bien (14–15.9)' : 'Honors (14–15.9)', count: stats.tierCounts.good, color: 'bg-primary-600' },
     { key: 'average', label: lang === 'fr' ? 'Assez Bien (12–13.9)' : 'Above Avg (12–13.9)', count: stats.tierCounts.average, color: 'bg-sky-500' },
     { key: 'pass', label: lang === 'fr' ? 'Passable (10–11.9)' : 'Satisfactory (10–11.9)', count: stats.tierCounts.pass, color: 'bg-amber-500' },
     { key: 'low', label: lang === 'fr' ? 'Insuffisant (<10)' : 'Needs Support (<10)', count: stats.tierCounts.low, color: 'bg-red-600' },
@@ -82,17 +82,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 bg-white border border-slate-200 rounded-xl p-5">
         <div>
           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-            <span>{school.country}</span>
-            <span aria-hidden="true">·</span>
-            <span>{school.drren}</span>
-            <span aria-hidden="true">·</span>
-            <span>{school.ief}</span>
-            {currentClass && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="font-medium text-slate-700">{currentClass.teacherName}</span>
-              </>
-            )}
+            {[school.country, school.drren, school.ief, currentClass?.teacherName]
+              .filter((part) => part && part.trim() && part.trim() !== '—')
+              .map((part, index, parts) => (
+                <span key={index} className={index === parts.length - 1 && currentClass ? 'font-medium text-slate-700' : undefined}>
+                  {part}
+                  {index < parts.length - 1 && <span aria-hidden="true" className="ml-2">·</span>}
+                </span>
+              ))}
           </div>
           <h1 className="text-xl sm:text-2xl font-bold text-slate-900 mt-1">{t.dashboard.title}</h1>
           <p className="text-sm text-slate-600 mt-0.5">{t.dashboard.subtitle}</p>
@@ -103,7 +100,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             value={selectedClassId}
             onChange={(e) => onSelectClass(e.target.value)}
             aria-label={t.common.classLabel}
-            className="min-h-[44px] rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-600"
+            className="min-h-[44px] rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-primary-600"
           >
             {dataset.classes.map((c) => (
               <option key={c.id} value={c.id}>
@@ -137,13 +134,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div>
             <p className="text-xs font-medium text-slate-500">{t.dashboard.classAvg}</p>
             <p className="text-2xl font-bold text-slate-900 font-mono-num mt-1">
-              {stats.classAverage !== null ? `${stats.classAverage.toFixed(2)} / 20` : '—'}
+              {stats.classAverage !== null ? `${stats.classAverage.toFixed(2)}` : '—'}
             </p>
             <p className="text-xs text-slate-500 mt-1 font-mono-num">
               Max {stats.highestAverage?.toFixed(2) ?? '—'} · Min {stats.lowestAverage?.toFixed(2) ?? '—'}
             </p>
           </div>
-          <div className="p-2.5 rounded-lg bg-blue-50 text-blue-700">
+          <div className="p-2.5 rounded-lg bg-primary-50 text-primary-700">
             <TrendingUp className="w-5 h-5" />
           </div>
         </div>
@@ -151,12 +148,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <div className="bg-white border border-slate-200 rounded-xl p-5 flex items-start justify-between">
           <div>
             <p className="text-xs font-medium text-slate-500">{t.dashboard.passRate}</p>
-            <p className="text-2xl font-bold text-emerald-700 font-mono-num mt-1">{stats.passRate}%</p>
+            <p className="text-2xl font-bold text-primary-700 font-mono-num mt-1">{stats.passRate}%</p>
             <p className="text-xs text-slate-500 mt-1 font-mono-num">
               {stats.evaluatedCount} / {stats.totalStudents} {lang === 'fr' ? 'évalués' : 'graded'}
             </p>
           </div>
-          <div className="p-2.5 rounded-lg bg-emerald-50 text-emerald-700">
+          <div className="p-2.5 rounded-lg bg-primary-50 text-primary-700">
             <Award className="w-5 h-5" />
           </div>
         </div>
@@ -168,7 +165,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <button
               type="button"
               onClick={() => onNavigateTab('grades')}
-              className="text-xs font-semibold text-blue-600 hover:underline mt-1"
+              className="text-xs font-semibold text-primary-600 hover:underline mt-1"
             >
               {lang === 'fr' ? 'Saisir les notes →' : 'Enter grades →'}
             </button>
@@ -185,7 +182,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <button
               type="button"
               onClick={() => onNavigateTab('fees')}
-              className="text-xs font-semibold text-blue-600 hover:underline mt-1 font-mono-num"
+              className="text-xs font-semibold text-primary-600 hover:underline mt-1 font-mono-num"
             >
               {tuitionStats.paid.toLocaleString()} {school.currency}
             </button>
@@ -237,10 +234,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </div>
                 <span
                   className={`text-sm font-bold font-mono-num shrink-0 ${
-                    avg !== null && avg >= 10 ? 'text-emerald-700' : 'text-red-600'
+                    avg !== null && avg >= 10 ? 'text-primary-700' : 'text-red-600'
                   }`}
                 >
-                  {avg !== null ? `${avg.toFixed(2)} / 20` : '—'}
+                  {avg !== null ? `${avg.toFixed(2)}` : '—'}
                 </span>
               </div>
             ))}
@@ -253,7 +250,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <button
               type="button"
               onClick={() => onNavigateTab('bulletins')}
-              className="text-xs font-semibold text-blue-600 hover:underline"
+              className="text-xs font-semibold text-primary-600 hover:underline"
             >
               {t.nav.bulletins} →
             </button>
@@ -265,7 +262,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 className="flex items-center justify-between py-2 border-b border-slate-100 last:border-b-0"
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <span className="w-8 h-8 rounded-lg bg-slate-900 text-white text-xs font-bold font-mono-num flex items-center justify-center shrink-0">
+                  <span className="w-8 h-8 rounded-lg bg-accent-500 text-slate-950 text-xs font-bold font-mono-num flex items-center justify-center shrink-0">
                     {formatRank(r.rank, lang)}
                   </span>
                   <div className="min-w-0">
@@ -277,7 +274,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     </p>
                   </div>
                 </div>
-                <span className="text-sm font-bold font-mono-num text-blue-700 shrink-0">
+                <span className="text-sm font-bold font-mono-num text-primary-700 shrink-0">
                   {r.averageOn20?.toFixed(2)}
                 </span>
               </div>
@@ -291,7 +288,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <button
               type="button"
               onClick={() => onNavigateTab('attendance')}
-              className="text-xs font-semibold text-blue-600 hover:underline"
+              className="text-xs font-semibold text-primary-600 hover:underline"
             >
               {t.nav.attendance} →
             </button>
@@ -304,7 +301,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <div key={n.id} className="p-3 rounded-lg bg-slate-50 border border-slate-200">
                   <div className="flex items-center justify-between text-xs text-slate-500">
                     <span className="inline-flex items-center gap-1.5 font-semibold text-slate-700">
-                      <Bell className="w-3.5 h-3.5 text-blue-600" />
+                      <Bell className="w-3.5 h-3.5 text-primary-600" />
                       {n.channel.toUpperCase()} · {n.recipient}
                     </span>
                     <span className="font-mono-num">{n.createdAt.slice(0, 10)}</span>

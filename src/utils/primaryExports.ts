@@ -9,6 +9,7 @@ import {
   PrimarySheetSettings,
   PrimaryStats,
 } from './primary';
+import { getPdfLogos } from './officialLogos';
 
 // Standard PDF fonts only cover WinAnsi: replace typographic apostrophes.
 const pdfText = (s: string) => s.replace(/[’‘]/g, "'");
@@ -42,18 +43,31 @@ function statsLines(stats: PrimaryStats): [string, string][] {
 }
 
 /** Printable class roster in the official primary-school layout (landscape A4). */
-export function exportPrimaryRosterPDF(input: PrimaryExportInput) {
+export async function exportPrimaryRosterPDF(input: PrimaryExportInput) {
   const { school, schoolClass, subjects, rows, stats, divisor, term, settings } = input;
+  const logos = await getPdfLogos();
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
   const pageWidth = doc.internal.pageSize.getWidth();
   const right = pageWidth / 2 + 25;
 
+  // Official emblems: MEN logo top-left, national coat of arms top-right.
+  let leftX = 16;
+  if (logos.men) {
+    const w = 22 * logos.men.ratio;
+    doc.addImage(logos.men.data, 'PNG', 14, 7, w, 22, 'logo-men', 'FAST');
+    leftX = 14 + w + 3;
+  }
+  if (logos.arms) {
+    const w = 22 * logos.arms.ratio;
+    doc.addImage(logos.arms.data, 'PNG', pageWidth - 14 - w, 7, w, 22, 'logo-arms', 'FAST');
+  }
+
   doc.setTextColor(0, 0, 0);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9.5);
-  doc.text(pdfText(`DRENET : ${school.drren}`), 16, 16);
-  doc.text(pdfText(`IEPP : ${school.ief}`), 16, 21);
-  doc.text(pdfText(`Secteur Pédagogique : ${settings.sector || '................'}`), 16, 26);
+  doc.text(pdfText(`DRENET : ${school.drren}`), leftX, 16);
+  doc.text(pdfText(`IEPP : ${school.ief}`), leftX, 21);
+  doc.text(pdfText(`Secteur Pédagogique : ${settings.sector || '................'}`), leftX, 26);
 
   doc.setFont('helvetica', 'bold');
   doc.text(pdfText(settings.republic.toUpperCase()), right + 20, 16, { align: 'center' });

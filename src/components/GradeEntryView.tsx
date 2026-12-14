@@ -208,12 +208,12 @@ export const GradeEntryView: React.FC<GradeEntryViewProps> = ({
                             )
                           }
                           placeholder={`0–${sd.subject.scale}`}
-                          className="w-20 min-h-[42px] rounded-lg border border-slate-300 px-2 py-1.5 text-center font-mono-num text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                          className="w-20 min-h-[42px] rounded-lg border border-slate-300 px-2 py-1.5 text-center font-mono-num text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-primary-600"
                         />
                         <button
                           type="button"
                           onClick={() => setActiveRemarkKey(activeRemarkKey === cellKey ? null : cellKey)}
-                          className="block mx-auto mt-1 text-[11px] text-slate-500 hover:text-blue-600 truncate max-w-[110px]"
+                          className="block mx-auto mt-1 text-[11px] text-slate-500 hover:text-primary-600 truncate max-w-[110px]"
                         >
                           {sd.remark || t.grades.remarkPlaceholder}
                         </button>
@@ -235,7 +235,7 @@ export const GradeEntryView: React.FC<GradeEntryViewProps> = ({
                             }
                             onBlur={() => setActiveRemarkKey(null)}
                             placeholder={t.grades.remarkPlaceholder}
-                            className="mt-1 w-full min-h-[34px] rounded border border-blue-400 px-2 py-1 text-xs"
+                            className="mt-1 w-full min-h-[34px] rounded border border-primary-400 px-2 py-1 text-xs"
                           />
                         )}
                       </td>
@@ -247,7 +247,7 @@ export const GradeEntryView: React.FC<GradeEntryViewProps> = ({
                   <td
                     className={`py-2.5 px-3 text-right font-mono-num font-bold ${
                       res.averageOn20 !== null && res.averageOn20 >= 10
-                        ? 'text-emerald-700'
+                        ? 'text-primary-700'
                         : 'text-red-600'
                     }`}
                   >

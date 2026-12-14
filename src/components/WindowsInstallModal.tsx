@@ -30,7 +30,7 @@ export const WindowsInstallModal: React.FC<WindowsInstallModalProps> = ({
       <div className="w-full max-w-lg rounded-2xl bg-white border border-slate-200 p-6 shadow-xl space-y-4">
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-xl bg-blue-50 text-blue-700">
+            <div className="p-2.5 rounded-xl bg-primary-50 text-primary-700">
               <Monitor className="w-6 h-6" />
             </div>
             <div>
@@ -51,7 +51,7 @@ export const WindowsInstallModal: React.FC<WindowsInstallModalProps> = ({
         <p className="text-sm text-slate-600 leading-relaxed">{t.windowsInstall.subtitle}</p>
 
         {isInstalled ? (
-          <div className="p-3.5 rounded-lg bg-emerald-50 border border-emerald-200 text-sm font-semibold text-emerald-800">
+          <div className="p-3.5 rounded-lg bg-primary-50 border border-primary-200 text-sm font-semibold text-primary-800">
             {t.windowsInstall.alreadyInstalled}
           </div>
         ) : isInstallable ? (
@@ -61,7 +61,7 @@ export const WindowsInstallModal: React.FC<WindowsInstallModalProps> = ({
               const ok = await onTriggerInstall();
               if (ok) onClose();
             }}
-            className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white hover:bg-blue-700"
+            className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl bg-primary-600 px-5 py-3 text-sm font-bold text-white hover:bg-primary-700"
           >
             <Download className="w-5 h-5" />
             {t.windowsInstall.installNow}

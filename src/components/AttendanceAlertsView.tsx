@@ -1,4 +1,4 @@
-import { Bell, Mail, MessageSquare, Send } from 'lucide-react';
+import { Bell, CalendarDays, Download, Mail, MessageSquare, Send } from 'lucide-react';
 import React, { useState } from 'react';
 import { AppDataset } from '../data/defaultSeed';
 import { getTranslations } from '../i18n';
@@ -9,6 +9,7 @@ import {
   NotificationLog,
   Student,
 } from '../types';
+import { AttendanceSheetPeriod, buildSheetDays, exportAttendanceSheetPDF } from '../utils/attendanceSheet';
 import { sendBrowserPushNotification } from '../utils/pushNotifications';
 import { studentMatchesQuery } from '../utils/studentSearch';
 import { StudentSearchInput } from './StudentSearchInput';
@@ -38,6 +39,12 @@ export const AttendanceAlertsView: React.FC<AttendanceAlertsViewProps> = ({
   const [selectedDate, setSelectedDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [search, setSearch] = useState('');
+  const [sheetPeriod, setSheetPeriod] = useState<AttendanceSheetPeriod>('month');
+  const [sheetMonth, setSheetMonth] = useState(() => new Date().toISOString().slice(0, 7));
+  const [sheetWeek, setSheetWeek] = useState(() => new Date().toISOString().slice(0, 10));
+  const [sheetSaturday, setSheetSaturday] = useState(false);
+  const [sheetPrefill, setSheetPrefill] = useState(false);
+  const [sheetBusy, setSheetBusy] = useState(false);
 
   const classStudents = dataset.students.filter((s) => s.classId === selectedClassId);
   const schoolClass = dataset.classes.find((c) => c.id === selectedClassId);
@@ -137,6 +144,28 @@ export const AttendanceAlertsView: React.FC<AttendanceAlertsViewProps> = ({
     onToast(isOnline ? t.attendance.alertDispatched : t.common.offlineQueuedToast);
   };
 
+  const sheetAnchor = sheetPeriod === 'month' ? sheetMonth : sheetWeek;
+  const sheetDays = buildSheetDays(sheetPeriod, sheetAnchor, sheetSaturday);
+
+  const handleDownloadSheet = async () => {
+    if (!schoolClass || classStudents.length === 0 || sheetDays.length === 0) return;
+    setSheetBusy(true);
+    try {
+      await exportAttendanceSheetPDF(dataset.school, schoolClass, classStudents, dataset.attendance, {
+        period: sheetPeriod,
+        anchor: sheetAnchor,
+        includeSaturday: sheetSaturday,
+        prefill: sheetPrefill,
+      });
+      onToast(t.attendance.sheetReady);
+    } finally {
+      setSheetBusy(false);
+    }
+  };
+
+  const formatDay = (d: Date) =>
+    d.toLocaleDateString(lang === 'fr' ? 'fr-FR' : 'en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+
   return (
     <div className="space-y-6">
       <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
@@ -167,6 +196,100 @@ export const AttendanceAlertsView: React.FC<AttendanceAlertsViewProps> = ({
           />
         </div>
       </div>
+
+      {/* Printable attendance sheet */}
+      <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4" aria-labelledby="attendance-sheet-title">
+        <div className="flex items-start gap-3">
+          <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-accent-50 text-accent-700">
+            <CalendarDays className="w-5 h-5" />
+          </span>
+          <div>
+            <h2 id="attendance-sheet-title" className="text-base font-bold text-slate-900">{t.attendance.sheetTitle}</h2>
+            <p className="text-sm text-slate-600 mt-0.5">{t.attendance.sheetSubtitle}</p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="inline-flex rounded-lg bg-slate-100 p-1" role="radiogroup" aria-label={t.attendance.sheetTitle}>
+            {(['month', 'week'] as const).map((p) => (
+              <button
+                key={p}
+                type="button"
+                role="radio"
+                aria-checked={sheetPeriod === p}
+                onClick={() => setSheetPeriod(p)}
+                className={`min-h-[38px] rounded-md px-3 text-sm font-semibold transition-colors ${
+                  sheetPeriod === p ? 'bg-white text-primary-800 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {p === 'month' ? t.attendance.sheetMonthly : t.attendance.sheetWeekly}
+              </button>
+            ))}
+          </div>
+
+          {sheetPeriod === 'month' ? (
+            <label className="text-xs font-semibold text-slate-600">
+              {t.attendance.sheetMonth}
+              <input
+                type="month"
+                value={sheetMonth}
+                onChange={(e) => setSheetMonth(e.target.value)}
+                className="mt-1 block min-h-[44px] rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono-num text-slate-900"
+              />
+            </label>
+          ) : (
+            <label className="text-xs font-semibold text-slate-600">
+              {t.attendance.sheetWeek}
+              <input
+                type="date"
+                value={sheetWeek}
+                onChange={(e) => setSheetWeek(e.target.value)}
+                className="mt-1 block min-h-[44px] rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono-num text-slate-900"
+              />
+            </label>
+          )}
+
+          <label className="inline-flex min-h-[44px] items-center gap-2 text-sm text-slate-700">
+            <input
+              type="checkbox"
+              checked={sheetSaturday}
+              onChange={(e) => setSheetSaturday(e.target.checked)}
+              className="h-4 w-4 accent-primary-600"
+            />
+            {t.attendance.sheetSaturday}
+          </label>
+          <label className="inline-flex min-h-[44px] items-center gap-2 text-sm text-slate-700">
+            <input
+              type="checkbox"
+              checked={sheetPrefill}
+              onChange={(e) => setSheetPrefill(e.target.checked)}
+              className="h-4 w-4 accent-primary-600"
+            />
+            {t.attendance.sheetPrefill}
+          </label>
+
+          <button
+            type="button"
+            onClick={handleDownloadSheet}
+            disabled={sheetBusy || !schoolClass || classStudents.length === 0 || sheetDays.length === 0}
+            className="min-h-[44px] ml-auto inline-flex items-center gap-2 rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <Download className="w-4 h-4" />
+            {t.attendance.sheetDownload}
+          </button>
+        </div>
+
+        {classStudents.length === 0 ? (
+          <p className="text-sm text-accent-700">{t.attendance.sheetNoStudents}</p>
+        ) : (
+          sheetDays.length > 0 && (
+            <p className="text-xs text-slate-500">
+              {schoolClass?.name} · {classStudents.length} {lang === 'fr' ? 'élèves' : 'students'} · {sheetDays.length}{' '}
+              {lang === 'fr' ? 'jours de classe' : 'school days'} : {formatDay(sheetDays[0].date)} → {formatDay(sheetDays[sheetDays.length - 1].date)}
+            </p>
+          )
+        )}
+      </section>
 
       {/* Attendance Table */}
       <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
@@ -211,7 +334,7 @@ export const AttendanceAlertsView: React.FC<AttendanceAlertsViewProps> = ({
                             className={`min-h-[36px] px-3 py-1 text-xs font-semibold rounded-md transition whitespace-nowrap ${
                               status === s
                                 ? s === 'present'
-                                  ? 'bg-emerald-600 text-white'
+                                  ? 'bg-primary-600 text-white'
                                   : s === 'absent'
                                   ? 'bg-red-600 text-white'
                                   : 'bg-amber-500 text-white'
@@ -241,8 +364,8 @@ export const AttendanceAlertsView: React.FC<AttendanceAlertsViewProps> = ({
                           onClick={() => handleNotifyParent(st)}
                           className={`min-h-[40px] inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition whitespace-nowrap ${
                             rec?.alertSentSms
-                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                              : 'bg-slate-900 text-white hover:bg-slate-800'
+                              ? 'bg-primary-50 text-primary-700 border border-primary-200'
+                              : 'bg-accent-500 text-slate-950 hover:bg-accent-400'
                           }`}
                         >
                           <Send className="w-3.5 h-3.5" />
@@ -294,7 +417,7 @@ export const AttendanceAlertsView: React.FC<AttendanceAlertsViewProps> = ({
               >
                 <div>
                   <div className="flex items-center gap-2 text-xs text-slate-500">
-                    <Bell className="w-3.5 h-3.5 text-blue-600" />
+                    <Bell className="w-3.5 h-3.5 text-primary-600" />
                     <span className="font-bold text-slate-800">{log.channel.toUpperCase()}</span>
                     <span>·</span>
                     <span className="font-mono-num">{log.recipient}</span>

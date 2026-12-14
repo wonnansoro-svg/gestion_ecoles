@@ -1,4 +1,5 @@
 import { Download, FileSpreadsheet, Plus, Printer, Save, Trash2 } from 'lucide-react';
+import { OFFICIAL_LOGO_URLS } from '../utils/officialLogos';
 import React, { useEffect, useMemo, useState } from 'react';
 import { AppDataset } from '../data/defaultSeed';
 import { getTranslations } from '../i18n';
@@ -401,7 +402,7 @@ export const PrimarySchoolView: React.FC<PrimarySchoolViewProps> = ({
                   </button>
                 ))}
               </div>
-              <label className="inline-flex items-center gap-2 rounded-lg bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-900">
+              <label className="inline-flex items-center gap-2 rounded-lg bg-primary-50 px-3 py-1.5 text-xs font-bold text-primary-900">
                 {p.divisor}
                 <input
                   type="text"
@@ -412,7 +413,7 @@ export const PrimarySchoolView: React.FC<PrimarySchoolViewProps> = ({
                   onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
                   onFocus={(e) => e.target.select()}
                   aria-label={p.divisor}
-                  className="w-16 min-h-[34px] rounded-md border border-blue-300 bg-white px-1 text-center font-mono-num text-sm text-slate-900"
+                  className="w-16 min-h-[34px] rounded-md border border-primary-300 bg-white px-1 text-center font-mono-num text-sm text-slate-900"
                 />
               </label>
               <label className="inline-flex items-center gap-2 rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-700">
@@ -441,8 +442,8 @@ export const PrimarySchoolView: React.FC<PrimarySchoolViewProps> = ({
               onClick={() => setTab(item.id)}
               className={`min-h-[40px] px-4 text-sm font-semibold border-b-2 -mb-px transition ${
                 tab === item.id
-                  ? 'border-blue-600 text-blue-700'
-                  : 'border-transparent text-slate-600 hover:text-slate-900'
+                  ? 'border-accent-500 text-primary-800'
+                  : 'border-transparent text-slate-600 hover:text-slate-900 hover:border-slate-300'
               }`}
             >
               {item.label}
@@ -457,7 +458,7 @@ export const PrimarySchoolView: React.FC<PrimarySchoolViewProps> = ({
           <button
             type="button"
             onClick={() => setTab('setup')}
-            className="min-h-[44px] inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 text-sm font-semibold text-white hover:bg-blue-700"
+            className="min-h-[44px] inline-flex items-center gap-2 rounded-lg bg-primary-600 px-4 text-sm font-semibold text-white hover:bg-primary-700"
           >
             <Plus className="w-4 h-4" />
             {p.createClass}
@@ -498,7 +499,7 @@ export const PrimarySchoolView: React.FC<PrimarySchoolViewProps> = ({
                       <th key={s.id} className="py-2.5 px-1.5 text-center whitespace-nowrap">
                         {s.name}
                         {s.coefficient !== 1 && (
-                          <span className="block text-[10px] font-semibold text-blue-700">coef. {formatPrimaryNumber(s.coefficient)}</span>
+                          <span className="block text-[10px] font-semibold text-primary-700">coef. {formatPrimaryNumber(s.coefficient)}</span>
                         )}
                       </th>
                     ))}
@@ -541,7 +542,7 @@ export const PrimarySchoolView: React.FC<PrimarySchoolViewProps> = ({
                               onFocus={(e) => e.target.select()}
                               placeholder="—"
                               aria-label={`${row.student.lastName} ${row.student.firstName} — ${subject.name}`}
-                              className="w-14 min-h-[38px] rounded-md border border-slate-300 px-1 text-center font-mono-num text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                              className="w-14 min-h-[38px] rounded-md border border-slate-300 px-1 text-center font-mono-num text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-primary-600"
                             />
                           </td>
                         );
@@ -551,7 +552,7 @@ export const PrimarySchoolView: React.FC<PrimarySchoolViewProps> = ({
                       </td>
                       <td
                         className={`py-1.5 px-2 text-center font-mono-num font-bold ${
-                          row.admitted === null ? 'text-slate-400' : row.admitted ? 'text-emerald-700' : 'text-red-600'
+                          row.admitted === null ? 'text-slate-400' : row.admitted ? 'text-primary-700' : 'text-red-600'
                         }`}
                       >
                         {formatPrimaryNumber(row.average)}
@@ -591,7 +592,7 @@ export const PrimarySchoolView: React.FC<PrimarySchoolViewProps> = ({
             <button
               type="button"
               onClick={() => exportPrimaryRosterPDF(exportInput)}
-              className="min-h-[44px] inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 text-sm font-semibold text-white hover:bg-blue-700"
+              className="min-h-[44px] inline-flex items-center gap-2 rounded-lg bg-primary-600 px-4 text-sm font-semibold text-white hover:bg-primary-700"
             >
               <Download className="w-4 h-4" />
               {t.common.exportPdf}
@@ -599,7 +600,7 @@ export const PrimarySchoolView: React.FC<PrimarySchoolViewProps> = ({
             <button
               type="button"
               onClick={() => exportPrimaryRosterExcel(exportInput)}
-              className="min-h-[44px] inline-flex items-center gap-2 rounded-lg bg-emerald-700 px-4 text-sm font-semibold text-white hover:bg-emerald-800"
+              className="min-h-[44px] inline-flex items-center gap-2 rounded-lg bg-primary-700 px-4 text-sm font-semibold text-white hover:bg-primary-800"
             >
               <FileSpreadsheet className="w-4 h-4" />
               {t.common.exportExcel}
@@ -608,12 +609,16 @@ export const PrimarySchoolView: React.FC<PrimarySchoolViewProps> = ({
 
           <div className="print-sheet bg-white border border-slate-300 rounded-xl p-6 sm:p-8 text-slate-900 space-y-6">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
-              <div className="space-y-0.5">
+              <div className="flex items-start gap-3">
+                <img src={OFFICIAL_LOGO_URLS.men} alt="Ministère de l'Éducation Nationale" className="h-16 w-auto shrink-0 object-contain" />
+                <div className="space-y-0.5">
                 <p>DRENET : {dataset.school.drren}</p>
                 <p>IEPP : {dataset.school.ief}</p>
                 <p>Secteur Pédagogique : {settings.sector || '................'}</p>
+                </div>
               </div>
-              <div className="space-y-0.5 sm:text-right">
+              <div className="flex items-start gap-3 sm:justify-end">
+                <div className="space-y-0.5 sm:text-right">
                 <p className="font-bold">{settings.republic.toUpperCase()}</p>
                 <p>{settings.motto}</p>
                 <p>Année scolaire : {dataset.school.academicYear}</p>
@@ -621,6 +626,8 @@ export const PrimarySchoolView: React.FC<PrimarySchoolViewProps> = ({
                 <p>
                   Cours : <span className="font-semibold">{schoolClass.name}</span> · Maître(sse) : {schoolClass.teacherName}
                 </p>
+                </div>
+                <img src={OFFICIAL_LOGO_URLS.arms} alt="Armoiries de la République de Côte d'Ivoire" className="h-16 w-auto shrink-0 object-contain" />
               </div>
             </div>
 
@@ -744,7 +751,7 @@ export const PrimarySchoolView: React.FC<PrimarySchoolViewProps> = ({
               </label>
               <button
                 type="submit"
-                className="self-end min-h-[44px] inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 text-sm font-semibold text-white hover:bg-blue-700"
+                className="self-end min-h-[44px] inline-flex items-center justify-center gap-2 rounded-lg bg-primary-600 px-4 text-sm font-semibold text-white hover:bg-primary-700"
               >
                 <Plus className="w-4 h-4" />
                 {t.common.add}
@@ -812,7 +819,7 @@ export const PrimarySchoolView: React.FC<PrimarySchoolViewProps> = ({
                   />
                   <button
                     type="submit"
-                    className="min-h-[44px] inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 text-sm font-semibold text-white hover:bg-slate-800"
+                    className="min-h-[44px] inline-flex items-center gap-1.5 rounded-lg bg-accent-500 px-4 text-sm font-semibold text-slate-950 hover:bg-accent-400"
                   >
                     <Plus className="w-4 h-4" />
                     {t.common.add}
@@ -861,7 +868,7 @@ export const PrimarySchoolView: React.FC<PrimarySchoolViewProps> = ({
                   />
                   <button
                     type="submit"
-                    className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-lg bg-slate-900 px-4 text-sm font-semibold text-white hover:bg-slate-800"
+                    className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-lg bg-accent-500 px-4 text-sm font-semibold text-slate-950 hover:bg-accent-400"
                   >
                     <Plus className="w-4 h-4" />
                     {t.school.addStudent}

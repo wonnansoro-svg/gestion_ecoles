@@ -10,6 +10,8 @@ import {
   Student,
 } from '../types';
 import { sendBrowserPushNotification } from '../utils/pushNotifications';
+import { studentMatchesQuery } from '../utils/studentSearch';
+import { StudentSearchInput } from './StudentSearchInput';
 
 interface AttendanceAlertsViewProps {
   dataset: AppDataset;
@@ -35,6 +37,7 @@ export const AttendanceAlertsView: React.FC<AttendanceAlertsViewProps> = ({
   const t = getTranslations(lang);
   const [selectedDate, setSelectedDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [reasons, setReasons] = useState<Record<string, string>>({});
+  const [search, setSearch] = useState('');
 
   const classStudents = dataset.students.filter((s) => s.classId === selectedClassId);
   const schoolClass = dataset.classes.find((c) => c.id === selectedClassId);
@@ -143,6 +146,7 @@ export const AttendanceAlertsView: React.FC<AttendanceAlertsViewProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
+          <StudentSearchInput value={search} onChange={setSearch} placeholder={t.common.search} />
           <select
             value={selectedClassId}
             onChange={(e) => onSelectClass(e.target.value)}
@@ -177,7 +181,7 @@ export const AttendanceAlertsView: React.FC<AttendanceAlertsViewProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-sm">
-              {classStudents.map((st) => {
+              {classStudents.filter((st) => studentMatchesQuery(st, search)).map((st) => {
                 const rec = getRecord(st.id);
                 const status = rec?.status ?? 'present';
                 const body = buildAlertMessage(st, status);
@@ -193,7 +197,7 @@ export const AttendanceAlertsView: React.FC<AttendanceAlertsViewProps> = ({
                         {st.lastName.toUpperCase()} {st.firstName}
                       </p>
                       <p className="text-xs text-slate-500 font-mono-num">
-                        {st.parentName} · {st.parentPhone}
+                        {st.matricule} · {st.parentName} · {st.parentPhone}
                       </p>
                     </td>
 

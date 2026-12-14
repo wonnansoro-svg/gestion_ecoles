@@ -8,6 +8,8 @@ import { exportFeeReceiptPDF, exportStudentReportCardPDF } from '../utils/export
 import { sendBrowserPushNotification } from '../utils/pushNotifications';
 import { MessagingView } from './MessagingView';
 import { ProgressionChart } from './ProgressionChart';
+import { studentMatchesQuery } from '../utils/studentSearch';
+import { StudentSearchInput } from './StudentSearchInput';
 
 interface ParentPortalViewProps {
   dataset: AppDataset;
@@ -39,6 +41,8 @@ export const ParentPortalView: React.FC<ParentPortalViewProps> = ({
   });
   const [selectedTerm, setSelectedTerm] = useState<Term>(1);
   const [showChat, setShowChat] = useState(false);
+  const [search, setSearch] = useState('');
+  const matchingStudents = dataset.students.filter((s) => studentMatchesQuery(s, search));
 
   const student = dataset.students.find((s) => s.id === selectedStudentId) ?? dataset.students[0];
   const schoolClass = dataset.classes.find((c) => c.id === student?.classId);
@@ -119,14 +123,29 @@ export const ParentPortalView: React.FC<ParentPortalViewProps> = ({
             </button>
           </form>
 
+          <StudentSearchInput
+            value={search}
+            onChange={(v) => {
+              setSearch(v);
+              const first = dataset.students.find((s) => studentMatchesQuery(s, v));
+              if (v.trim() && first) setSelectedStudentId(first.id);
+            }}
+            placeholder={t.common.search}
+            className="w-56"
+          />
           <select
             value={student?.id || ''}
             onChange={(e) => setSelectedStudentId(e.target.value)}
             className="min-h-[44px] rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium"
           >
-            {dataset.students.map((s) => (
+            {student && !matchingStudents.some((s) => s.id === student.id) && (
+              <option value={student.id}>
+                {student.lastName.toUpperCase()} {student.firstName} · {student.matricule}
+              </option>
+            )}
+            {matchingStudents.map((s) => (
               <option key={s.id} value={s.id}>
-                {s.lastName.toUpperCase()} {s.firstName} ({s.parentAccessCode})
+                {s.lastName.toUpperCase()} {s.firstName} · {s.matricule} ({s.parentAccessCode})
               </option>
             ))}
           </select>

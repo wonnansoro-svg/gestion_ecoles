@@ -2,6 +2,7 @@ import {
   Bell,
   BookOpen,
   Building2,
+  Calculator,
   ClipboardCheck,
   CreditCard,
   FileText,
@@ -13,6 +14,7 @@ import {
   MessageSquare,
   Monitor,
   RefreshCw,
+  Search,
   ShieldCheck,
   Table2,
   Users,
@@ -22,6 +24,7 @@ import {
 } from 'lucide-react';
 import React, { Component, ErrorInfo, ReactNode, useMemo, useState } from 'react';
 import { AttendanceAlertsView } from './components/AttendanceAlertsView';
+import { AveragesView } from './components/AveragesView';
 import { ClassRosterView } from './components/ClassRosterView';
 import { DashboardView } from './components/DashboardView';
 import { FeesModuleView } from './components/FeesModuleView';
@@ -38,6 +41,7 @@ import { getTranslations } from './i18n';
 import { Language, NavTab, PortalMode, Term } from './types';
 import { computeClassResults } from './utils/calculations';
 import { requestPushPermission, sendBrowserPushNotification } from './utils/pushNotifications';
+import { normalizeSearchText, studentMatchesQuery } from './utils/studentSearch';
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -86,6 +90,9 @@ export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [installModalOpen, setInstallModalOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [averagesStudentId, setAveragesStudentId] = useState<string>('');
+  const [globalQuery, setGlobalQuery] = useState('');
+  const [globalSearchOpen, setGlobalSearchOpen] = useState(false);
   const [pushState, setPushState] = useState<NotificationPermission>(() =>
     typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'default'
   );
@@ -120,10 +127,27 @@ export default function App() {
     [store.dataset.students, store.dataset.subjects, store.dataset.grades, effectiveClassId, selectedTerm]
   );
 
+  // Header search across every class: matches name or matricule.
+  const globalMatches = useMemo(() => {
+    if (!normalizeSearchText(globalQuery)) return [];
+    return store.dataset.students.filter((s) => studentMatchesQuery(s, globalQuery)).slice(0, 8);
+  }, [store.dataset.students, globalQuery]);
+
+  const openStudentAverages = (studentId: string) => {
+    const st = store.dataset.students.find((s) => s.id === studentId);
+    if (!st) return;
+    setSelectedClassId(st.classId);
+    setAveragesStudentId(st.id);
+    setActiveTab('averages');
+    setGlobalQuery('');
+    setGlobalSearchOpen(false);
+  };
+
   const navItems: { id: NavTab; label: string; icon: React.ReactNode }[] = [
     { id: 'dashboard', label: t.nav.dashboard, icon: <LayoutDashboard className="w-4 h-4" /> },
     { id: 'school', label: t.nav.school, icon: <Building2 className="w-4 h-4" /> },
     { id: 'grades', label: t.nav.grades, icon: <BookOpen className="w-4 h-4" /> },
+    { id: 'averages', label: t.nav.averages, icon: <Calculator className="w-4 h-4" /> },
     { id: 'bulletins', label: t.nav.bulletins, icon: <FileText className="w-4 h-4" /> },
     { id: 'roster', label: t.nav.roster, icon: <Table2 className="w-4 h-4" /> },
     { id: 'attendance', label: t.nav.attendance, icon: <ClipboardCheck className="w-4 h-4" /> },
@@ -380,7 +404,55 @@ export default function App() {
               </span>
             </div>
 
-            <div className="hidden md:flex items-center gap-2 text-xs text-slate-500 whitespace-nowrap">
+            {portalMode === 'teacher' && (
+              <div className="relative flex-1 max-w-md min-w-0">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="search"
+                  value={globalQuery}
+                  onChange={(e) => {
+                    setGlobalQuery(e.target.value);
+                    setGlobalSearchOpen(true);
+                  }}
+                  onFocus={() => setGlobalSearchOpen(true)}
+                  onBlur={() => setTimeout(() => setGlobalSearchOpen(false), 150)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && globalMatches[0]) openStudentAverages(globalMatches[0].id);
+                    if (e.key === 'Escape') setGlobalSearchOpen(false);
+                  }}
+                  placeholder={t.common.globalSearch}
+                  aria-label={t.common.globalSearch}
+                  className="w-full min-h-[40px] pl-9 pr-3 rounded-lg border border-slate-300 bg-slate-50 text-sm focus:bg-white"
+                />
+                {globalSearchOpen && normalizeSearchText(globalQuery) && (
+                  <div className="absolute left-0 right-0 top-full mt-1 z-30 bg-white border border-slate-200 rounded-lg shadow-lg overflow-hidden">
+                    {globalMatches.length === 0 ? (
+                      <p className="px-3 py-3 text-sm text-slate-500">{t.common.noResults}</p>
+                    ) : (
+                      globalMatches.map((st) => (
+                        <button
+                          key={st.id}
+                          type="button"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => openStudentAverages(st.id)}
+                          className="w-full text-left px-3 py-2 hover:bg-slate-50 flex items-center justify-between gap-3"
+                        >
+                          <span className="text-sm font-semibold text-slate-900 truncate">
+                            {st.lastName.toUpperCase()} {st.firstName}
+                          </span>
+                          <span className="text-xs font-mono-num text-slate-500 whitespace-nowrap">
+                            {st.matricule} ·{' '}
+                            {store.dataset.classes.find((c) => c.id === st.classId)?.name ?? '—'}
+                          </span>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="hidden xl:flex items-center gap-2 text-xs text-slate-500 whitespace-nowrap">
               <span>{store.dataset.school.drren}</span>
               <span aria-hidden="true">·</span>
               <span>{store.dataset.school.ief}</span>
@@ -495,6 +567,17 @@ export default function App() {
                   await store.upsertGrade(g);
                 }}
               />
+            ) : activeTab === 'averages' ? (
+              <AveragesView
+                dataset={store.dataset}
+                lang={lang}
+                selectedStudentId={averagesStudentId}
+                onSelectStudent={setAveragesStudentId}
+                onOpenTab={(tab, classId) => {
+                  setSelectedClassId(classId);
+                  setActiveTab(tab);
+                }}
+              />
             ) : activeTab === 'bulletins' ? (
               <ReportCardView
                 dataset={store.dataset}
@@ -505,6 +588,7 @@ export default function App() {
                 results={results}
                 stats={stats}
                 lang={lang}
+                preferredStudentId={averagesStudentId}
               />
             ) : activeTab === 'roster' ? (
               <ClassRosterView

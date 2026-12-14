@@ -11,6 +11,7 @@ export type NavTab =
   | 'dashboard'
   | 'school'
   | 'grades'
+  | 'averages'
   | 'bulletins'
   | 'roster'
   | 'attendance'

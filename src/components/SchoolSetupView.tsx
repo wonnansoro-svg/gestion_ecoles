@@ -3,6 +3,8 @@ import React, { useState } from 'react';
 import { AppDataset } from '../data/defaultSeed';
 import { getTranslations } from '../i18n';
 import { Gender, GradeScale, Language, School, SchoolClass, Student, Subject } from '../types';
+import { computeAge, formatBirthDate, normalizeSearchText, studentMatchesQuery } from '../utils/studentSearch';
+import { StudentSearchInput } from './StudentSearchInput';
 
 interface SchoolSetupViewProps {
   dataset: AppDataset;
@@ -49,7 +51,9 @@ export const SchoolSetupView: React.FC<SchoolSetupViewProps> = ({
   const [stuLast, setStuLast] = useState('');
   const [stuMatricule, setStuMatricule] = useState('');
   const [stuGender, setStuGender] = useState<Gender>('F');
-  const [stuDob, setStuDob] = useState('2014-05-15');
+  const [stuDob, setStuDob] = useState('');
+  const [stuError, setStuError] = useState('');
+  const [studentSearch, setStudentSearch] = useState('');
   const [stuParentName, setStuParentName] = useState('');
   const [stuParentPhone, setStuParentPhone] = useState('');
   const [stuParentEmail, setStuParentEmail] = useState('');
@@ -57,6 +61,8 @@ export const SchoolSetupView: React.FC<SchoolSetupViewProps> = ({
   const classSubjects = dataset.subjects.filter((s) => s.classId === selectedClassId);
   const classStudents = dataset.students.filter((s) => s.classId === selectedClassId);
   const currentClass = dataset.classes.find((c) => c.id === selectedClassId);
+  const visibleStudents = classStudents.filter((s) => studentMatchesQuery(s, studentSearch));
+  const todayIso = new Date().toISOString().slice(0, 10);
 
   const handleSaveSchool = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -104,9 +110,31 @@ export const SchoolSetupView: React.FC<SchoolSetupViewProps> = ({
   const handleAddStudent = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!stuFirst.trim() || !stuLast.trim()) return;
+    if (!stuDob) {
+      setStuError(t.school.dobRequired);
+      return;
+    }
+    const age = computeAge(stuDob);
+    if (stuDob > todayIso || age === null || age < 2 || age > 30) {
+      setStuError(t.school.dobInvalid);
+      return;
+    }
     const accessCode = `PAR-${Math.floor(1000 + Math.random() * 9000)}`;
-    const matricule =
-      stuMatricule.trim() || `${schoolForm.academicYear.slice(0, 4)}-${classStudents.length + 101}`;
+    const takenMatricules = new Set(dataset.students.map((s) => normalizeSearchText(s.matricule)));
+    let matricule = stuMatricule.trim();
+    if (matricule) {
+      if (takenMatricules.has(normalizeSearchText(matricule))) {
+        setStuError(t.school.matriculeExists);
+        return;
+      }
+    } else {
+      // Auto-generate a matricule that is not already used anywhere in the school.
+      let n = classStudents.length + 101;
+      do {
+        matricule = `${schoolForm.academicYear.slice(0, 4)}-${n++}`;
+      } while (takenMatricules.has(normalizeSearchText(matricule)));
+    }
+    setStuError('');
     await onUpsertStudent({
       id: `stu-${Date.now()}`,
       ownerId: dataset.school.ownerId,
@@ -128,6 +156,7 @@ export const SchoolSetupView: React.FC<SchoolSetupViewProps> = ({
     setStuFirst('');
     setStuLast('');
     setStuMatricule('');
+    setStuDob('');
     setStuParentName('');
     setStuParentPhone('');
     setStuParentEmail('');
@@ -429,7 +458,10 @@ export const SchoolSetupView: React.FC<SchoolSetupViewProps> = ({
             type="text"
             placeholder={`${t.school.matricule} (auto)`}
             value={stuMatricule}
-            onChange={(e) => setStuMatricule(e.target.value)}
+            onChange={(e) => {
+              setStuMatricule(e.target.value);
+              setStuError('');
+            }}
             className="min-h-[44px] rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-mono-num"
           />
           <div className="flex gap-2">
@@ -441,12 +473,23 @@ export const SchoolSetupView: React.FC<SchoolSetupViewProps> = ({
               <option value="F">F</option>
               <option value="M">M</option>
             </select>
-            <input
-              type="date"
-              value={stuDob}
-              onChange={(e) => setStuDob(e.target.value)}
-              className="flex-1 min-h-[44px] rounded-lg border border-slate-300 bg-white px-2.5 text-sm font-mono-num"
-            />
+            <label className="flex-1 relative">
+              <span className="absolute -top-2 left-2 px-1 bg-slate-50 text-[10px] font-semibold text-slate-600">
+                {t.school.dob} *
+              </span>
+              <input
+                type="date"
+                required
+                max={todayIso}
+                value={stuDob}
+                onChange={(e) => {
+                  setStuDob(e.target.value);
+                  setStuError('');
+                }}
+                aria-label={t.school.dob}
+                className="w-full min-h-[44px] rounded-lg border border-slate-300 bg-white px-2.5 text-sm font-mono-num"
+              />
+            </label>
           </div>
           <input
             type="text"
@@ -476,7 +519,19 @@ export const SchoolSetupView: React.FC<SchoolSetupViewProps> = ({
             <Plus className="w-4 h-4" />
             {t.school.addStudent}
           </button>
+          {stuError && (
+            <p role="alert" className="sm:col-span-2 lg:col-span-4 text-sm font-semibold text-red-600">
+              {stuError}
+            </p>
+          )}
         </form>
+
+        <StudentSearchInput
+          value={studentSearch}
+          onChange={setStudentSearch}
+          placeholder={t.common.search}
+          className="w-full sm:w-80"
+        />
 
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
@@ -492,14 +547,26 @@ export const SchoolSetupView: React.FC<SchoolSetupViewProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-sm">
-              {classStudents.map((st) => (
+              {visibleStudents.length === 0 && (
+                <tr>
+                  <td colSpan={7} className="py-4 text-center text-sm text-slate-500">
+                    {t.common.noResults}
+                  </td>
+                </tr>
+              )}
+              {visibleStudents.map((st) => (
                 <tr key={st.id} className="hover:bg-slate-50">
                   <td className="py-2.5 pr-3 font-mono-num text-xs text-slate-600">{st.matricule}</td>
                   <td className="py-2.5 px-3 font-semibold text-slate-900">
                     {st.lastName.toUpperCase()} {st.firstName}{' '}
                     <span className="text-xs font-normal text-slate-500">({st.gender})</span>
                   </td>
-                  <td className="py-2.5 px-3 font-mono-num text-xs text-slate-600">{st.dateOfBirth}</td>
+                  <td className="py-2.5 px-3 font-mono-num text-xs text-slate-600 whitespace-nowrap">
+                    {formatBirthDate(st.dateOfBirth, lang)}
+                    {computeAge(st.dateOfBirth) !== null && (
+                      <span className="text-slate-400"> ({computeAge(st.dateOfBirth)} {t.school.years})</span>
+                    )}
+                  </td>
                   <td className="py-2.5 px-3 text-slate-700">{st.parentName}</td>
                   <td className="py-2.5 px-3 font-mono-num text-xs text-slate-600">{st.parentPhone || '—'}</td>
                   <td className="py-2.5 px-3 font-mono-num text-xs font-semibold text-blue-700">

@@ -1,10 +1,12 @@
 import { Download, FileSpreadsheet, Printer } from 'lucide-react';
-import React from 'react';
+import React, { useState } from 'react';
 import { AppDataset } from '../data/defaultSeed';
 import { getTranslations } from '../i18n';
 import { ClassStatistics, Language, StudentTermResult, Term } from '../types';
 import { formatRank } from '../utils/calculations';
 import { exportClassRosterExcel, exportClassRosterPDF } from '../utils/exports';
+import { studentMatchesQuery } from '../utils/studentSearch';
+import { StudentSearchInput } from './StudentSearchInput';
 
 interface ClassRosterViewProps {
   dataset: AppDataset;
@@ -31,7 +33,8 @@ export const ClassRosterView: React.FC<ClassRosterViewProps> = ({
   const school = dataset.school;
   const schoolClass = dataset.classes.find((c) => c.id === selectedClassId);
 
-  const sorted = [...results].sort((a, b) => (a.rank ?? 999) - (b.rank ?? 999));
+  const [search, setSearch] = useState('');
+  const sorted = [...results].filter((r) => studentMatchesQuery(r.student, search)).sort((a, b) => (a.rank ?? 999) - (b.rank ?? 999));
   const boysCount = results.filter((r) => r.student.gender === 'M').length;
   const girlsCount = results.filter((r) => r.student.gender === 'F').length;
 
@@ -44,6 +47,7 @@ export const ClassRosterView: React.FC<ClassRosterViewProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          <StudentSearchInput value={search} onChange={setSearch} placeholder={t.common.search} />
           <select
             value={selectedClassId}
             onChange={(e) => onSelectClass(e.target.value)}

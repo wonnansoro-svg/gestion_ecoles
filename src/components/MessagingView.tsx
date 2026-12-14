@@ -4,6 +4,8 @@ import { AppDataset } from '../data/defaultSeed';
 import { getTranslations } from '../i18n';
 import { Language, SchoolMessage } from '../types';
 import { sendBrowserPushNotification } from '../utils/pushNotifications';
+import { studentMatchesQuery } from '../utils/studentSearch';
+import { StudentSearchInput } from './StudentSearchInput';
 
 interface MessagingViewProps {
   dataset: AppDataset;
@@ -37,6 +39,7 @@ export const MessagingView: React.FC<MessagingViewProps> = ({
   const [activeStudentId, setActiveStudentId] = useState(fixedStudentId || students[0]?.id || '');
   const currentStudent = students.find((s) => s.id === activeStudentId) ?? students[0];
   const [text, setText] = useState('');
+  const [search, setSearch] = useState('');
 
   const threadMessages = useMemo(() => {
     if (!currentStudent) return [];
@@ -90,7 +93,8 @@ export const MessagingView: React.FC<MessagingViewProps> = ({
             <p className="px-2 py-1 text-xs font-semibold text-slate-500">
               {t.messages.selectConversation}
             </p>
-            {students.map((st) => {
+            <StudentSearchInput value={search} onChange={setSearch} placeholder={t.common.search} className="w-full" />
+            {students.filter((st) => studentMatchesQuery(st, search)).map((st) => {
               const count = dataset.messages.filter((m) => m.studentId === st.id).length;
               const active = st.id === currentStudent?.id;
               return (
@@ -111,7 +115,7 @@ export const MessagingView: React.FC<MessagingViewProps> = ({
                     <span className="text-xs font-mono-num text-slate-500">{count}</span>
                   </div>
                   <p className="text-xs text-slate-500 mt-0.5 truncate">
-                    {st.parentName} · {st.parentPhone}
+                    {st.matricule} · {st.parentName} · {st.parentPhone}
                   </p>
                 </button>
               );

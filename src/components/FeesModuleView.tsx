@@ -2,6 +2,8 @@ import { CreditCard, Download, Plus } from 'lucide-react';
 import React, { useState } from 'react';
 import { AppDataset } from '../data/defaultSeed';
 import { getTranslations } from '../i18n';
+import { studentMatchesQuery } from '../utils/studentSearch';
+import { StudentSearchInput } from './StudentSearchInput';
 import { FeeStatus, Language, PaymentMethod, TuitionFee } from '../types';
 import { exportFeeReceiptPDF } from '../utils/exports';
 import { sendBrowserPushNotification } from '../utils/pushNotifications';
@@ -28,7 +30,16 @@ export const FeesModuleView: React.FC<FeesModuleViewProps> = ({
   const classFees = dataset.fees.filter((f) => f.classId === selectedClassId);
   const schoolClass = dataset.classes.find((c) => c.id === selectedClassId);
 
+  const [search, setSearch] = useState('');
+  const matchingStudents = classStudents.filter((s) => studentMatchesQuery(s, search));
   const [studentId, setStudentId] = useState(classStudents[0]?.id || '');
+  const effectiveStudentId = matchingStudents.some((s) => s.id === studentId)
+    ? studentId
+    : matchingStudents[0]?.id || '';
+  const visibleFees = classFees.filter((f) => {
+    const stu = dataset.students.find((s) => s.id === f.studentId);
+    return stu ? studentMatchesQuery(stu, search) : !search.trim();
+  });
   const [label, setLabel] = useState(lang === 'fr' ? 'Scolarité Trimestre 2' : 'Term 2 Tuition');
   const [amountDue, setAmountDue] = useState('150000');
   const [amountPaid, setAmountPaid] = useState('150000');
@@ -36,7 +47,7 @@ export const FeesModuleView: React.FC<FeesModuleViewProps> = ({
 
   const handleCreateFee = async (e: React.FormEvent) => {
     e.preventDefault();
-    const stu = classStudents.find((s) => s.id === studentId) || classStudents[0];
+    const stu = classStudents.find((s) => s.id === effectiveStudentId);
     if (!stu) return;
     const due = Math.max(0, Number(amountDue) || 0);
     const paid = Math.max(0, Math.min(due, Number(amountPaid) || 0));
@@ -91,6 +102,7 @@ export const FeesModuleView: React.FC<FeesModuleViewProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
+          <StudentSearchInput value={search} onChange={setSearch} placeholder={t.common.search} />
           <select
             value={selectedClassId}
             onChange={(e) => onSelectClass(e.target.value)}
@@ -117,13 +129,13 @@ export const FeesModuleView: React.FC<FeesModuleViewProps> = ({
         <label className="block">
           <span className="text-xs font-semibold text-slate-600">{t.grades.student}</span>
           <select
-            value={studentId || classStudents[0]?.id || ''}
+            value={effectiveStudentId}
             onChange={(e) => setStudentId(e.target.value)}
             className="mt-1 w-full min-h-[44px] rounded-lg border border-slate-300 bg-white px-2.5 text-sm"
           >
-            {classStudents.map((s) => (
+            {matchingStudents.map((s) => (
               <option key={s.id} value={s.id}>
-                {s.lastName.toUpperCase()} {s.firstName}
+                {s.lastName.toUpperCase()} {s.firstName} ({s.matricule})
               </option>
             ))}
           </select>
@@ -204,13 +216,16 @@ export const FeesModuleView: React.FC<FeesModuleViewProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-sm">
-              {classFees.map((fee) => {
+              {visibleFees.map((fee) => {
                 const stu = dataset.students.find((s) => s.id === fee.studentId);
                 const balance = Math.max(0, fee.amountDue - fee.amountPaid);
                 const fullName = stu ? `${stu.lastName.toUpperCase()} ${stu.firstName}` : fee.studentId;
                 return (
                   <tr key={fee.id} className="hover:bg-slate-50">
-                    <td className="py-3 px-4 font-semibold text-slate-900">{fullName}</td>
+                    <td className="py-3 px-4">
+                      <span className="block font-semibold text-slate-900">{fullName}</span>
+                      {stu && <span className="block text-xs font-mono-num text-slate-500">{stu.matricule}</span>}
+                    </td>
                     <td className="py-3 px-3 text-slate-700">{fee.label}</td>
                     <td className="py-3 px-3 text-right font-mono-num">
                       {fee.amountDue.toLocaleString()} {fee.currency}

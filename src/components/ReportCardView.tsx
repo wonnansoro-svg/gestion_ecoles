@@ -6,6 +6,8 @@ import { ClassStatistics, Language, StudentTermResult, Term } from '../types';
 import { computeClassResults, formatRank } from '../utils/calculations';
 import { exportAllReportCardsPDF, exportStudentReportCardPDF } from '../utils/exports';
 import { ProgressionChart } from './ProgressionChart';
+import { studentMatchesQuery } from '../utils/studentSearch';
+import { StudentSearchInput } from './StudentSearchInput';
 
 interface ReportCardViewProps {
   dataset: AppDataset;
@@ -16,6 +18,7 @@ interface ReportCardViewProps {
   results: StudentTermResult[];
   stats: ClassStatistics;
   lang: Language;
+  preferredStudentId?: string;
 }
 
 export const ReportCardView: React.FC<ReportCardViewProps> = ({
@@ -27,14 +30,20 @@ export const ReportCardView: React.FC<ReportCardViewProps> = ({
   results,
   stats,
   lang,
+  preferredStudentId,
 }) => {
   const t = getTranslations(lang);
-  const [selectedStudentId, setSelectedStudentId] = useState<string>('');
+  const [selectedStudentId, setSelectedStudentId] = useState<string>(preferredStudentId || '');
+  const [search, setSearch] = useState('');
+  const matchingResults = useMemo(
+    () => results.filter((r) => studentMatchesQuery(r.student, search)),
+    [results, search]
+  );
 
   const activeResult = useMemo(() => {
-    if (results.length === 0) return null;
-    return results.find((r) => r.student.id === selectedStudentId) ?? results[0];
-  }, [results, selectedStudentId]);
+    if (matchingResults.length === 0) return null;
+    return matchingResults.find((r) => r.student.id === selectedStudentId) ?? matchingResults[0];
+  }, [matchingResults, selectedStudentId]);
 
   const classTermAverages = useMemo<[number | null, number | null, number | null]>(() => {
     const r1 = computeClassResults(dataset.students, dataset.subjects, dataset.grades, selectedClassId, 1);
@@ -56,6 +65,7 @@ export const ReportCardView: React.FC<ReportCardViewProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          <StudentSearchInput value={search} onChange={setSearch} placeholder={t.common.search} className="w-56" />
           <select
             value={selectedClassId}
             onChange={(e) => onSelectClass(e.target.value)}
@@ -73,9 +83,9 @@ export const ReportCardView: React.FC<ReportCardViewProps> = ({
             onChange={(e) => setSelectedStudentId(e.target.value)}
             className="min-h-[44px] rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium"
           >
-            {results.map((r) => (
+            {matchingResults.map((r) => (
               <option key={r.student.id} value={r.student.id}>
-                {r.student.lastName.toUpperCase()} {r.student.firstName} ({formatRank(r.rank, lang)})
+                {r.student.lastName.toUpperCase()} {r.student.firstName} · {r.student.matricule} ({formatRank(r.rank, lang)})
               </option>
             ))}
           </select>

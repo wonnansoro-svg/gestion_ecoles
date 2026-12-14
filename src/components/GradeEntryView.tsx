@@ -2,6 +2,7 @@ import { Search } from 'lucide-react';
 import React, { useState } from 'react';
 import { AppDataset } from '../data/defaultSeed';
 import { getTranslations } from '../i18n';
+import { studentMatchesQuery } from '../utils/studentSearch';
 import { Grade, Language, StudentTermResult, Term } from '../types';
 import { formatRank } from '../utils/calculations';
 
@@ -31,10 +32,7 @@ export const GradeEntryView: React.FC<GradeEntryViewProps> = ({
   const [activeRemarkKey, setActiveRemarkKey] = useState<string | null>(null);
 
   const classSubjects = dataset.subjects.filter((s) => s.classId === selectedClassId);
-  const filtered = results.filter((r) => {
-    const full = `${r.student.firstName} ${r.student.lastName} ${r.student.matricule}`.toLowerCase();
-    return full.includes(search.toLowerCase());
-  });
+  const filtered = results.filter((r) => studentMatchesQuery(r.student, search));
 
   const handleScoreChange = async (
     studentId: string,

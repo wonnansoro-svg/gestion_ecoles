@@ -1,0 +1,6 @@
+{
+  "name": "EduNote Pro",
+  "description": "Logiciel de gestion des notes scolaires, bulletins imprimables, export PDF/Excel, mode hors-ligne, portail parents, messagerie et frais de scolarité.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

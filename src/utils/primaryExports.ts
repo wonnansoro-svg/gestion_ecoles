@@ -1,7 +1,7 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import * as XLSX from 'xlsx';
-import { GradeScale, School, SchoolClass, Subject, Term } from '../types';
+import { School, SchoolClass, Subject, Term } from '../types';
 import {
   formatPrimaryNumber,
   formatPrimaryRank,
@@ -21,7 +21,7 @@ interface PrimaryExportInput {
   subjects: Subject[];
   rows: PrimaryRow[];
   stats: PrimaryStats;
-  scale: GradeScale;
+  divisor: number;
   term: Term;
   settings: PrimarySheetSettings;
 }
@@ -43,7 +43,7 @@ function statsLines(stats: PrimaryStats): [string, string][] {
 
 /** Printable class roster in the official primary-school layout (landscape A4). */
 export function exportPrimaryRosterPDF(input: PrimaryExportInput) {
-  const { school, schoolClass, subjects, rows, stats, scale, term, settings } = input;
+  const { school, schoolClass, subjects, rows, stats, divisor, term, settings } = input;
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
   const pageWidth = doc.internal.pageSize.getWidth();
   const right = pageWidth / 2 + 25;
@@ -67,7 +67,7 @@ export function exportPrimaryRosterPDF(input: PrimaryExportInput) {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(12);
   doc.text(
-    pdfText(`LISTE DE CLASSE — RÉSULTATS DU TRIMESTRE ${term} (notes sur ${scale})`),
+    pdfText(`LISTE DE CLASSE — RÉSULTATS DU TRIMESTRE ${term} (MOY = TOTAL ÷ ${formatPrimaryNumber(divisor)})`),
     pageWidth / 2,
     52,
     { align: 'center' }
@@ -89,7 +89,7 @@ export function exportPrimaryRosterPDF(input: PrimaryExportInput) {
     (doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY ?? 95;
 
   const head = [
-    ['RANG', 'NOM ET PRÉNOMS', ...subjects.map((s) => s.name), 'TOTAL', 'MOY', 'Rang', 'Obsv'],
+    ['RANG', 'NOM ET PRÉNOMS', ...subjects.map((s) => (s.coefficient !== 1 ? `${s.name} (coef. ${formatPrimaryNumber(s.coefficient)})` : s.name)), 'TOTAL', 'MOY', 'Rang', 'Obsv'],
   ];
   const body = rows.map((r) => [
     r.rank === null ? '' : String(r.rank),
@@ -143,7 +143,7 @@ export function exportPrimaryRosterPDF(input: PrimaryExportInput) {
 
 /** Same roster as an Excel workbook (formulas are not needed: values are pre-computed). */
 export function exportPrimaryRosterExcel(input: PrimaryExportInput) {
-  const { school, schoolClass, subjects, rows, stats, scale, term, settings } = input;
+  const { school, schoolClass, subjects, rows, stats, divisor, term, settings } = input;
 
   const header: (string | number)[][] = [
     [`DRENET : ${school.drren}`, '', '', '', '', '', settings.republic.toUpperCase()],
@@ -152,14 +152,14 @@ export function exportPrimaryRosterExcel(input: PrimaryExportInput) {
     ['', '', '', '', '', '', `École : ${school.name}`],
     ['', '', '', '', '', '', `Cours : ${schoolClass.name}`],
     [],
-    [`LISTE DE CLASSE — RÉSULTATS DU TRIMESTRE ${term} (notes sur ${scale})`],
+    [`LISTE DE CLASSE — RÉSULTATS DU TRIMESTRE ${term} (MOY = TOTAL ÷ ${formatPrimaryNumber(divisor)})`],
     [],
     ['STATISTIQUES'],
     ...statsLines(stats),
     [],
   ];
 
-  const columns = ['RANG', 'NOM ET PRÉNOMS', 'MATRICULE', ...subjects.map((s) => s.name), 'TOTAL', 'MOY', 'Rang', 'Obsv'];
+  const columns = ['RANG', 'NOM ET PRÉNOMS', 'MATRICULE', ...subjects.map((s) => (s.coefficient !== 1 ? `${s.name} (coef. ${formatPrimaryNumber(s.coefficient)})` : s.name)), 'TOTAL', 'MOY', 'Rang', 'Obsv'];
   const dataRows = rows.map((r) => [
     r.rank ?? '',
     fullName(r),

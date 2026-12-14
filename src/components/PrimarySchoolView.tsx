@@ -2,10 +2,12 @@ import { Download, FileSpreadsheet, Plus, Printer, Save, Trash2 } from 'lucide-r
 import React, { useMemo, useState } from 'react';
 import { AppDataset } from '../data/defaultSeed';
 import { getTranslations } from '../i18n';
-import { Gender, Grade, GradeScale, Language, SchoolClass, Student, Subject, Term } from '../types';
+import { Gender, Grade, Language, SchoolClass, Student, Subject, Term } from '../types';
 import {
   computePrimaryResults,
   DEFAULT_PRIMARY_SUBJECTS,
+  defaultDivisor,
+  MAX_PRIMARY_SCORE,
   formatPrimaryNumber,
   formatPrimaryRank,
   isPrimaryClass,
@@ -79,9 +81,50 @@ export const PrimarySchoolView: React.FC<PrimarySchoolViewProps> = ({
     primaryClasses.find((c) => c.id === selectedClassId) ?? primaryClasses[0] ?? undefined;
   const classId = schoolClass?.id ?? '';
 
-  const { rows, stats, subjects, scale } = useMemo(
-    () => computePrimaryResults(dataset.students, dataset.subjects, dataset.grades, classId, selectedTerm),
-    [dataset.students, dataset.subjects, dataset.grades, classId, selectedTerm]
+  const classSubjects = useMemo(
+    () => dataset.subjects.filter((s) => s.classId === classId),
+    [dataset.subjects, classId]
+  );
+  // "Coefficient diviseur": entered by the teacher, sum of the subject coefficients until then.
+  const savedDivisor = settings.divisors?.[classId];
+  const divisor = savedDivisor && savedDivisor > 0 ? savedDivisor : defaultDivisor(classSubjects);
+  const passMark = settings.passMark > 0 ? settings.passMark : 5;
+  const [divisorDraft, setDivisorDraft] = useState<string | null>(null);
+  const [passMarkDraft, setPassMarkDraft] = useState<string | null>(null);
+
+  const commitDivisor = () => {
+    if (divisorDraft === null) return;
+    const parsed = parseScore(divisorDraft);
+    setDivisorDraft(null);
+    const divisors = { ...(settings.divisors ?? {}) };
+    if (parsed === null) delete divisors[classId];
+    else if (parsed !== undefined && parsed > 0) divisors[classId] = parsed;
+    else {
+      onToast(p.invalidDivisor);
+      return;
+    }
+    setSettings({ ...settings, divisors });
+  };
+
+  const commitPassMark = () => {
+    if (passMarkDraft === null) return;
+    const parsed = parseScore(passMarkDraft);
+    setPassMarkDraft(null);
+    if (parsed !== undefined && parsed !== null && parsed > 0) setSettings({ ...settings, passMark: parsed });
+  };
+
+  const { rows, stats, subjects } = useMemo(
+    () =>
+      computePrimaryResults(
+        dataset.students,
+        dataset.subjects,
+        dataset.grades,
+        classId,
+        selectedTerm,
+        divisor,
+        passMark
+      ),
+    [dataset.students, dataset.subjects, dataset.grades, classId, selectedTerm, divisor, passMark]
   );
 
   // Entry grid keeps a stable alphabetical order so rows do not jump while typing.
@@ -109,8 +152,8 @@ export const PrimarySchoolView: React.FC<PrimarySchoolViewProps> = ({
     const parsed = parseScore(raw);
     const existing = findGrade(row.student.id, subject.id);
 
-    if (parsed === undefined || (parsed !== null && (parsed < 0 || parsed > scale))) {
-      setCellError(p.invalidScore.replace('{max}', String(scale)));
+    if (parsed === undefined || (parsed !== null && (parsed < 0 || parsed > MAX_PRIMARY_SCORE))) {
+      setCellError(p.invalidScore.replace('{max}', String(MAX_PRIMARY_SCORE)));
       clearDraft();
       return;
     }
@@ -121,7 +164,7 @@ export const PrimarySchoolView: React.FC<PrimarySchoolViewProps> = ({
       if (existing) await onDeleteGrade(existing.id);
       return;
     }
-    if (existing && existing.score === parsed && existing.scale === scale) return;
+    if (existing && existing.score === parsed && existing.scale === MAX_PRIMARY_SCORE) return;
     await onUpsertGrade({
       id: existing?.id || `grd-${row.student.id}-${subject.id}-t${selectedTerm}`,
       ownerId: dataset.school.ownerId,
@@ -132,7 +175,7 @@ export const PrimarySchoolView: React.FC<PrimarySchoolViewProps> = ({
       parentEmail: row.student.parentEmail,
       term: selectedTerm,
       score: parsed,
-      scale,
+      scale: MAX_PRIMARY_SCORE,
       remark: existing?.remark ?? '',
       subjectName: subject.name,
       coefficient: subject.coefficient,
@@ -154,7 +197,6 @@ export const PrimarySchoolView: React.FC<PrimarySchoolViewProps> = ({
   const [newCourse, setNewCourse] = useState<string>('CP1');
   const [newClassName, setNewClassName] = useState('');
   const [newTeacher, setNewTeacher] = useState('');
-  const [newScale, setNewScale] = useState<GradeScale>(10);
 
   const handleCreateClass = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -177,32 +219,13 @@ export const PrimarySchoolView: React.FC<PrimarySchoolViewProps> = ({
         classId: id,
         name,
         coefficient: 1,
-        scale: newScale,
+        scale: MAX_PRIMARY_SCORE,
         teacherName: newTeacher.trim(),
       });
     }
     onSelectClass(id);
     setNewClassName('');
     setNewTeacher('');
-    onToast(t.common.savedToast);
-  };
-
-  // ---------- Setup: scale (/10 or /20) ----------
-  const handleChangeScale = async (target: GradeScale) => {
-    if (!schoolClass || target === scale) return;
-    const classGrades = dataset.grades.filter((g) => g.classId === classId);
-    if (classGrades.length > 0 && !window.confirm(p.convertConfirm.replace('{from}', String(scale)).replace('{to}', String(target)))) {
-      return;
-    }
-    const factor = target / scale;
-    for (const subj of subjects) await onUpsertSubject({ ...subj, scale: target });
-    for (const g of classGrades) {
-      await onUpsertGrade({
-        ...g,
-        score: Math.min(target, Number((g.score * factor).toFixed(2))),
-        scale: target,
-      });
-    }
     onToast(t.common.savedToast);
   };
 
@@ -220,10 +243,25 @@ export const PrimarySchoolView: React.FC<PrimarySchoolViewProps> = ({
       classId,
       name: newSubject.trim().toUpperCase(),
       coefficient: 1,
-      scale,
+      scale: MAX_PRIMARY_SCORE,
       teacherName: schoolClass.teacherName,
     });
     setNewSubject('');
+  };
+
+  const [subjectCoeffs, setSubjectCoeffs] = useState<Record<string, string>>({});
+
+  const commitSubjectCoeff = async (subj: Subject) => {
+    const raw = subjectCoeffs[subj.id];
+    setSubjectCoeffs(({ [subj.id]: _x, ...rest }) => rest);
+    if (raw === undefined) return;
+    const parsed = parseScore(raw);
+    // The database accepts coefficients from 0.5 to 20.
+    if (parsed === undefined || parsed === null || parsed < 0.5 || parsed > 20) {
+      onToast(p.invalidCoeff);
+      return;
+    }
+    if (parsed !== subj.coefficient) await onUpsertSubject({ ...subj, coefficient: parsed });
   };
 
   const commitSubjectName = async (subj: Subject) => {
@@ -288,7 +326,7 @@ export const PrimarySchoolView: React.FC<PrimarySchoolViewProps> = ({
   };
 
   const exportInput = schoolClass
-    ? { school: dataset.school, schoolClass, subjects, rows, stats, scale, term: selectedTerm, settings }
+    ? { school: dataset.school, schoolClass, subjects, rows, stats, divisor, term: selectedTerm, settings }
     : null;
 
   // ---------- Render ----------
@@ -344,9 +382,34 @@ export const PrimarySchoolView: React.FC<PrimarySchoolViewProps> = ({
                   </button>
                 ))}
               </div>
-              <span className="px-3 py-2 rounded-lg bg-blue-50 text-blue-800 text-xs font-bold font-mono-num">
-                {p.scaleLabel} /{scale}
-              </span>
+              <label className="inline-flex items-center gap-2 rounded-lg bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-900">
+                {p.divisor}
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={divisorDraft ?? formatPrimaryNumber(divisor)}
+                  onChange={(e) => setDivisorDraft(e.target.value)}
+                  onBlur={commitDivisor}
+                  onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+                  onFocus={(e) => e.target.select()}
+                  aria-label={p.divisor}
+                  className="w-16 min-h-[34px] rounded-md border border-blue-300 bg-white px-1 text-center font-mono-num text-sm text-slate-900"
+                />
+              </label>
+              <label className="inline-flex items-center gap-2 rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-700">
+                {p.passMark}
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={passMarkDraft ?? formatPrimaryNumber(passMark)}
+                  onChange={(e) => setPassMarkDraft(e.target.value)}
+                  onBlur={commitPassMark}
+                  onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+                  onFocus={(e) => e.target.select()}
+                  aria-label={p.passMark}
+                  className="w-14 min-h-[34px] rounded-md border border-slate-300 bg-white px-1 text-center font-mono-num text-sm text-slate-900"
+                />
+              </label>
             </div>
           )}
         </div>
@@ -387,7 +450,13 @@ export const PrimarySchoolView: React.FC<PrimarySchoolViewProps> = ({
       {schoolClass && tab === 'entry' && (
         <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
           <div className="p-4 flex flex-col md:flex-row md:items-center md:justify-between gap-3 border-b border-slate-100">
-            <p className="text-xs text-slate-600">{p.entryHelp.replace('{n}', String(subjects.length)).replace('{max}', String(scale))}</p>
+            <div className="text-xs text-slate-600 space-y-1">
+              <p className="font-semibold text-slate-800 font-mono-num">
+                {p.formula.replace('{d}', formatPrimaryNumber(divisor))}
+              </p>
+              <p>{p.entryHelp}</p>
+              {!(savedDivisor && savedDivisor > 0) && <p className="text-amber-700">{p.divisorDefaultHint}</p>}
+            </div>
             <StudentSearchInput value={search} onChange={setSearch} placeholder={t.common.search} />
           </div>
           {cellError && (
@@ -409,6 +478,9 @@ export const PrimarySchoolView: React.FC<PrimarySchoolViewProps> = ({
                     {subjects.map((s) => (
                       <th key={s.id} className="py-2.5 px-1.5 text-center whitespace-nowrap">
                         {s.name}
+                        {s.coefficient !== 1 && (
+                          <span className="block text-[10px] font-semibold text-blue-700">coef. {formatPrimaryNumber(s.coefficient)}</span>
+                        )}
                       </th>
                     ))}
                     <th className="py-2.5 px-2 text-center">{p.total}</th>
@@ -448,7 +520,7 @@ export const PrimarySchoolView: React.FC<PrimarySchoolViewProps> = ({
                               onBlur={() => commitCell(row, subject)}
                               onKeyDown={(e) => handleCellKey(e, rowIdx, colIdx)}
                               onFocus={(e) => e.target.select()}
-                              placeholder={`/${scale}`}
+                              placeholder="—"
                               aria-label={`${row.student.lastName} ${row.student.firstName} — ${subject.name}`}
                               className="w-14 min-h-[38px] rounded-md border border-slate-300 px-1 text-center font-mono-num text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
                             />
@@ -534,7 +606,7 @@ export const PrimarySchoolView: React.FC<PrimarySchoolViewProps> = ({
             </div>
 
             <h2 className="text-center text-base font-bold uppercase">
-              {p.sheetTitle.replace('{term}', String(selectedTerm)).replace('{max}', String(scale))}
+              {p.sheetTitle.replace('{term}', String(selectedTerm)).replace('{d}', formatPrimaryNumber(divisor))}
             </h2>
 
             <table className="border-collapse text-sm w-full max-w-xs">
@@ -620,7 +692,7 @@ export const PrimarySchoolView: React.FC<PrimarySchoolViewProps> = ({
         <div className="space-y-5">
           <form onSubmit={handleCreateClass} className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
             <h2 className="text-base font-bold text-slate-900">{p.createClass}</h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <label className="block">
                 <span className="text-xs font-semibold text-slate-600">{p.course}</span>
                 <select value={newCourse} onChange={(e) => setNewCourse(e.target.value)} className={`mt-1 w-full ${inputCls}`}>
@@ -651,17 +723,6 @@ export const PrimarySchoolView: React.FC<PrimarySchoolViewProps> = ({
                   className={`mt-1 w-full ${inputCls}`}
                 />
               </label>
-              <label className="block">
-                <span className="text-xs font-semibold text-slate-600">{p.scaleLabel}</span>
-                <select
-                  value={newScale}
-                  onChange={(e) => setNewScale(Number(e.target.value) as GradeScale)}
-                  className={`mt-1 w-full ${inputCls} font-mono-num`}
-                >
-                  <option value={10}>/10</option>
-                  <option value={20}>/20</option>
-                </select>
-              </label>
               <button
                 type="submit"
                 className="self-end min-h-[44px] inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 text-sm font-semibold text-white hover:bg-blue-700"
@@ -677,28 +738,17 @@ export const PrimarySchoolView: React.FC<PrimarySchoolViewProps> = ({
 
           {schoolClass && (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-              {/* Scale + subjects */}
+              {/* Subjects + coefficients */}
               <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <h2 className="text-base font-bold text-slate-900">
-                    {p.subjects} — {schoolClass.name}
-                  </h2>
-                  <div className="inline-flex items-center p-1 bg-slate-100 rounded-lg" role="group" aria-label={p.scaleLabel}>
-                    {([10, 20] as GradeScale[]).map((s) => (
-                      <button
-                        key={s}
-                        type="button"
-                        onClick={() => handleChangeScale(s)}
-                        className={`min-h-[36px] px-4 text-xs font-bold rounded-md font-mono-num ${
-                          scale === s ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
-                        }`}
-                      >
-                        /{s}
-                      </button>
-                    ))}
-                  </div>
+                <h2 className="text-base font-bold text-slate-900">
+                  {p.subjects} — {schoolClass.name}
+                </h2>
+                <p className="text-xs text-slate-500">{p.coeffHelp}</p>
+                <div className="flex items-center gap-2 text-[11px] font-semibold text-slate-500 px-1">
+                  <span className="flex-1">{p.subjectName}</span>
+                  <span className="w-20 text-center">{t.school.coefficient}</span>
+                  <span className="w-10" />
                 </div>
-                <p className="text-xs text-slate-500">{p.scaleHelp}</p>
                 <div className="space-y-2">
                   {subjects.map((subj) => (
                     <div key={subj.id} className="flex items-center gap-2">
@@ -709,6 +759,16 @@ export const PrimarySchoolView: React.FC<PrimarySchoolViewProps> = ({
                         onBlur={() => commitSubjectName(subj)}
                         className={`flex-1 ${inputCls}`}
                         aria-label={p.subjectName}
+                      />
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        value={subjectCoeffs[subj.id] ?? formatPrimaryNumber(subj.coefficient)}
+                        onChange={(e) => setSubjectCoeffs((m) => ({ ...m, [subj.id]: e.target.value }))}
+                        onBlur={() => commitSubjectCoeff(subj)}
+                        onFocus={(e) => e.target.select()}
+                        aria-label={`${t.school.coefficient} — ${subj.name}`}
+                        className={`w-20 ${inputCls} text-center font-mono-num`}
                       />
                       <button
                         type="button"

@@ -74,7 +74,6 @@ function drawReportCardPage(
   // Grades Table
   const rows = result.subjectDetails.map((d) => [
     d.subject.name,
-    `/${d.subject.scale}`,
     d.score !== null ? d.score.toFixed(2) : '—',
     d.subject.coefficient.toString(),
     d.score !== null ? d.weightedPoints.toFixed(2) : '—',
@@ -87,7 +86,6 @@ function drawReportCardPage(
     head: [
       [
         t.bulletins.subject,
-        t.bulletins.scale,
         t.bulletins.grade,
         t.bulletins.coeff,
         t.bulletins.weighted,
@@ -100,11 +98,10 @@ function drawReportCardPage(
     headStyles: { fillColor: [30, 41, 59], textColor: [255, 255, 255], fontStyle: 'bold' },
     alternateRowStyles: { fillColor: [248, 250, 252] },
     columnStyles: {
-      1: { halign: 'center', cellWidth: 16 },
-      2: { halign: 'right', cellWidth: 18 },
-      3: { halign: 'center', cellWidth: 15 },
-      4: { halign: 'right', cellWidth: 20 },
-      5: { halign: 'right', cellWidth: 24 },
+      1: { halign: 'right', cellWidth: 18 },
+      2: { halign: 'center', cellWidth: 15 },
+      3: { halign: 'right', cellWidth: 20 },
+      4: { halign: 'right', cellWidth: 24 },
     },
     margin: { left: 14, right: 14 },
   });
@@ -155,20 +152,8 @@ function drawReportCardPage(
     summaryY + 26
   );
 
-  // Term progression bar visual in PDF
-  const progY = summaryY + 42;
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9);
-  doc.text(t.bulletins.progressionTitle, 14, progY);
-  doc.setFont('helvetica', 'normal');
-  doc.text(
-    `T1: ${result.termAverages.term1?.toFixed(2) ?? '—'}/20   ·   T2: ${result.termAverages.term2?.toFixed(2) ?? '—'}/20   ·   T3: ${result.termAverages.term3?.toFixed(2) ?? '—'}/20   ·   ${t.roster.annualAvg}: ${result.termAverages.annual?.toFixed(2) ?? '—'}/20`,
-    14,
-    progY + 6
-  );
-
   // Signatures
-  const sigY = Math.min(progY + 22, 265);
+  const sigY = Math.min(summaryY + 48, 265);
   doc.setFontSize(8.5);
   doc.text(t.bulletins.teacherSignature, 22, sigY);
   doc.text(schoolClass.teacherName, 22, sigY + 14);

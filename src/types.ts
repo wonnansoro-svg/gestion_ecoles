@@ -43,6 +43,10 @@ export interface SchoolClass {
   level: string;
   teacherName: string;
   academicYear: string;
+  /** Primary school: "coefficient diviseur" (MOY = TOTAL ÷ divisor). */
+  divisor?: number;
+  /** Primary school: average needed to be admitted. */
+  passMark?: number;
 }
 
 export interface Subject {

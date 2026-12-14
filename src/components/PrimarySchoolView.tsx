@@ -1,11 +1,12 @@
 import { Download, FileSpreadsheet, Plus, Printer, Save, Trash2 } from 'lucide-react';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { AppDataset } from '../data/defaultSeed';
 import { getTranslations } from '../i18n';
 import { Gender, Grade, Language, SchoolClass, Student, Subject, Term } from '../types';
 import {
   computePrimaryResults,
   DEFAULT_PRIMARY_SUBJECTS,
+  DEFAULT_PASS_MARK,
   defaultDivisor,
   MAX_PRIMARY_SCORE,
   formatPrimaryNumber,
@@ -85,32 +86,50 @@ export const PrimarySchoolView: React.FC<PrimarySchoolViewProps> = ({
     () => dataset.subjects.filter((s) => s.classId === classId),
     [dataset.subjects, classId]
   );
-  // "Coefficient diviseur": entered by the teacher, sum of the subject coefficients until then.
-  const savedDivisor = settings.divisors?.[classId];
+  // "Coefficient diviseur" and pass mark are stored on the class (synced with Firestore).
+  // Until the teacher enters one, the divisor defaults to the sum of the subject coefficients.
+  const savedDivisor = schoolClass?.divisor;
   const divisor = savedDivisor && savedDivisor > 0 ? savedDivisor : defaultDivisor(classSubjects);
-  const passMark = settings.passMark > 0 ? settings.passMark : 5;
+  const passMark = schoolClass?.passMark && schoolClass.passMark > 0 ? schoolClass.passMark : DEFAULT_PASS_MARK;
   const [divisorDraft, setDivisorDraft] = useState<string | null>(null);
   const [passMarkDraft, setPassMarkDraft] = useState<string | null>(null);
 
-  const commitDivisor = () => {
-    if (divisorDraft === null) return;
+  // One-time move of values saved on this device by the previous version into the class.
+  useEffect(() => {
+    if (!schoolClass) return;
+    const localDivisor = settings.divisors?.[schoolClass.id];
+    const legacyPassMark = settings.passMark;
+    const patch: Partial<SchoolClass> = {};
+    if (schoolClass.divisor === undefined && localDivisor && localDivisor > 0) patch.divisor = localDivisor;
+    if (schoolClass.passMark === undefined && legacyPassMark && legacyPassMark !== DEFAULT_PASS_MARK) {
+      patch.passMark = legacyPassMark;
+    }
+    if (localDivisor !== undefined) {
+      const { [schoolClass.id]: _moved, ...divisors } = settings.divisors;
+      setSettings({ ...settings, divisors });
+    }
+    if (Object.keys(patch).length > 0) onUpsertClass({ ...schoolClass, ...patch });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [schoolClass?.id]);
+
+  const commitDivisor = async () => {
+    if (divisorDraft === null || !schoolClass) return;
     const parsed = parseScore(divisorDraft);
     setDivisorDraft(null);
-    const divisors = { ...(settings.divisors ?? {}) };
-    if (parsed === null) delete divisors[classId];
-    else if (parsed !== undefined && parsed > 0) divisors[classId] = parsed;
-    else {
+    if (parsed === null) return; // emptied: keep the current divisor
+    if (parsed === undefined || parsed <= 0 || parsed > 1000) {
       onToast(p.invalidDivisor);
       return;
     }
-    setSettings({ ...settings, divisors });
+    if (parsed !== schoolClass.divisor) await onUpsertClass({ ...schoolClass, divisor: parsed });
   };
 
-  const commitPassMark = () => {
-    if (passMarkDraft === null) return;
+  const commitPassMark = async () => {
+    if (passMarkDraft === null || !schoolClass) return;
     const parsed = parseScore(passMarkDraft);
     setPassMarkDraft(null);
-    if (parsed !== undefined && parsed !== null && parsed > 0) setSettings({ ...settings, passMark: parsed });
+    if (parsed === undefined || parsed === null || parsed <= 0 || parsed > 1000) return;
+    if (parsed !== schoolClass.passMark) await onUpsertClass({ ...schoolClass, passMark: parsed });
   };
 
   const { rows, stats, subjects } = useMemo(

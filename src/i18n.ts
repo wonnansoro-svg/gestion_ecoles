@@ -196,7 +196,7 @@ export const translations = {
       city: 'Lieu (« Fait à … »)',
       republic: 'République',
       motto: 'Devise',
-      headerSaved: 'Enregistré automatiquement sur cet appareil.',
+      headerSaved: 'En-tête enregistré automatiquement sur cet appareil. Le coefficient diviseur et la moyenne d’admission sont enregistrés avec la classe et synchronisés.',
     },
     bulletins: {
       title: 'Bulletin de Notes Officiel',
@@ -496,7 +496,7 @@ export const translations = {
       city: 'Place ("Done at …")',
       republic: 'Republic',
       motto: 'Motto',
-      headerSaved: 'Saved automatically on this device.',
+      headerSaved: 'Header saved automatically on this device. The divisor and pass mark are saved with the class and synced.',
     },
     bulletins: {
       title: 'Official Report Card',

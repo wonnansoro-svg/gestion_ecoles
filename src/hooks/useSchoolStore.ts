@@ -9,11 +9,13 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  updateDoc,
   where,
   writeBatch,
 } from 'firebase/firestore';
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { DocumentReference } from 'firebase/firestore';
 import { AppDataset, createInitialDataset } from '../data/defaultSeed';
 import { auth, db, googleProvider, handleFirestoreError, OperationType } from '../firebase';
 import {
@@ -61,6 +63,30 @@ function loadPendingQueue(): PendingSyncOp[] {
 
 function sanitizeId(raw: string): string {
   return raw.replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 120) || 'id-1';
+}
+
+/**
+ * Writes a sub-collection document so that the security rules accept it:
+ * - update first, without touching createdAt (rules require it to stay unchanged);
+ * - create with createdAt only when the document does not exist yet.
+ */
+async function writeSchoolDoc(
+  ref: DocumentReference,
+  payload: Record<string, unknown> | undefined,
+  ownerId: string,
+  schoolId: string
+) {
+  const data = { ...payload, ownerId, schoolId };
+  try {
+    await updateDoc(ref, { ...data, updatedAt: serverTimestamp() });
+  } catch (err) {
+    // A missing document can surface as not-found, or as permission-denied because the
+    // update rule reads the existing document. Either way, try a create; if the write was
+    // genuinely refused, the create is refused too and the error propagates (op stays queued).
+    const code = (err as { code?: string }).code;
+    if (code !== 'not-found' && code !== 'permission-denied') throw err;
+    await setDoc(ref, { ...data, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+  }
 }
 
 export function useSchoolStore(isOnline: boolean) {
@@ -169,6 +195,8 @@ export function useSchoolStore(isOnline: boolean) {
               level: c.level,
               teacherName: c.teacherName,
               academicYear: c.academicYear,
+              ...(c.divisor !== undefined ? { divisor: c.divisor } : {}),
+              ...(c.passMark !== undefined ? { passMark: c.passMark } : {}),
               createdAt: serverTimestamp(),
               updatedAt: serverTimestamp(),
             });
@@ -317,10 +345,10 @@ export function useSchoolStore(isOnline: boolean) {
       unsubs.push(u);
     };
 
-    bindCollection<SchoolClass>('classes', 50);
-    bindCollection<Subject>('subjects', 150);
-    bindCollection<Student>('students', 200);
-    bindCollection<Grade>('grades', 500);
+    bindCollection<SchoolClass>('classes', 200);
+    bindCollection<Subject>('subjects', 2000);
+    bindCollection<Student>('students', 2000);
+    bindCollection<Grade>('grades', 20000);
     bindCollection<AttendanceRecord>('attendance', 300);
     bindCollection<TuitionFee>('fees', 300);
     bindCollection<SchoolMessage>('messages', 200);
@@ -359,17 +387,7 @@ export function useSchoolStore(isOnline: boolean) {
           if (op.type === 'delete') {
             await deleteDoc(ref);
           } else {
-            await setDoc(
-              ref,
-              {
-                ...op.payload,
-                ownerId: user.uid,
-                schoolId: sid,
-                createdAt: serverTimestamp(),
-                updatedAt: serverTimestamp(),
-              },
-              { merge: true }
-            );
+            await writeSchoolDoc(ref, op.payload, user.uid, sid);
           }
         }
         return true;
@@ -410,17 +428,7 @@ export function useSchoolStore(isOnline: boolean) {
           if (op.type === 'delete') {
             await deleteDoc(ref);
           } else {
-            await setDoc(
-              ref,
-              {
-                ...op.payload,
-                ownerId: user.uid,
-                schoolId: sid,
-                createdAt: serverTimestamp(),
-                updatedAt: serverTimestamp(),
-              },
-              { merge: true }
-            );
+            await writeSchoolDoc(ref, op.payload, user.uid, sid);
           }
         }
         syncedCount++;

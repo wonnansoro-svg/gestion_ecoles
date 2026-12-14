@@ -1,5 +1,5 @@
 import { Award, Bell, TrendingUp, Users, Wallet } from 'lucide-react';
-import React, { useMemo, useState } from 'react';
+import React, { useMemo } from 'react';
 import { getTranslations } from '../i18n';
 import {
   ClassStatistics,
@@ -11,9 +11,8 @@ import {
   Term,
   TuitionFee,
 } from '../types';
-import { computeClassResults, formatRank } from '../utils/calculations';
+import { formatRank } from '../utils/calculations';
 import { AppDataset } from '../data/defaultSeed';
-import { ProgressionChart } from './ProgressionChart';
 
 interface DashboardViewProps {
   dataset: AppDataset;
@@ -39,20 +38,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onNavigateTab,
 }) => {
   const t = getTranslations(lang);
-  const [compareStudentId, setCompareStudentId] = useState<string>('');
-
-  const activeStudentResult = useMemo(() => {
-    if (results.length === 0) return null;
-    return results.find((r) => r.student.id === compareStudentId) ?? results[0];
-  }, [results, compareStudentId]);
-
-  const classTermAverages = useMemo<[number | null, number | null, number | null]>(() => {
-    const r1 = computeClassResults(dataset.students, dataset.subjects, dataset.grades, selectedClassId, 1);
-    const r2 = computeClassResults(dataset.students, dataset.subjects, dataset.grades, selectedClassId, 2);
-    const r3 = computeClassResults(dataset.students, dataset.subjects, dataset.grades, selectedClassId, 3);
-    return [r1.stats.classAverage, r2.stats.classAverage, r3.stats.classAverage];
-  }, [dataset.students, dataset.subjects, dataset.grades, selectedClassId]);
-
   const subjectAverages = useMemo(() => {
     const classSubjects = dataset.subjects.filter((s) => s.classId === selectedClassId);
     return classSubjects.map((subj) => {
@@ -211,44 +196,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       </div>
 
-      {/* Main Analytics Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Progression Chart (2 columns) */}
-        <div className="lg:col-span-2 bg-white border border-slate-200 rounded-xl p-5">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
-            <h2 className="text-base font-bold text-slate-900">{t.dashboard.progressionChart}</h2>
-            {results.length > 0 && (
-              <select
-                value={activeStudentResult?.student.id || ''}
-                onChange={(e) => setCompareStudentId(e.target.value)}
-                aria-label={t.dashboard.selectStudentCurve}
-                className="min-h-[40px] rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700"
-              >
-                {results.map((r) => (
-                  <option key={r.student.id} value={r.student.id}>
-                    {r.student.lastName.toUpperCase()} {r.student.firstName} ({formatRank(r.rank, lang)})
-                  </option>
-                ))}
-              </select>
-            )}
-          </div>
-
-          {activeStudentResult ? (
-            <ProgressionChart
-              studentName={`${activeStudentResult.student.lastName.toUpperCase()} ${activeStudentResult.student.firstName}`}
-              studentTerms={[
-                activeStudentResult.termAverages.term1,
-                activeStudentResult.termAverages.term2,
-                activeStudentResult.termAverages.term3,
-              ]}
-              classTerms={classTermAverages}
-              lang={lang}
-            />
-          ) : (
-            <p className="text-sm text-slate-500 py-8 text-center">{t.common.noData}</p>
-          )}
-        </div>
-
+      {/* Main Analytics */}
+      <div className="grid grid-cols-1 gap-6">
         {/* Performance Tier Distribution */}
         <div className="bg-white border border-slate-200 rounded-xl p-5">
           <h2 className="text-base font-bold text-slate-900 mb-4">{t.dashboard.levelDistribution}</h2>
@@ -283,7 +232,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <div className="min-w-0">
                   <p className="text-sm font-medium text-slate-800 truncate">{subject.name}</p>
                   <p className="text-xs text-slate-500">
-                    /{subject.scale} · Coeff {subject.coefficient}
+                    Coeff {subject.coefficient}
                   </p>
                 </div>
                 <span

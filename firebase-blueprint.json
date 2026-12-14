@@ -46,6 +46,8 @@
         "level": { "type": "string", "maxLength": 60 },
         "teacherName": { "type": "string", "maxLength": 120 },
         "academicYear": { "type": "string", "maxLength": 32 },
+        "divisor": { "type": "number", "description": "Primary school divisor: average = total ÷ divisor." },
+        "passMark": { "type": "number", "description": "Primary school average needed to be admitted." },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

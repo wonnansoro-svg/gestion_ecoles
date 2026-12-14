@@ -77,13 +77,15 @@ service cloud.firestore {
 
     function isValidClass(data, schoolId) {
       return data.keys().hasAll(['ownerId', 'schoolId', 'name', 'level', 'teacherName', 'academicYear', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['ownerId', 'schoolId', 'name', 'level', 'teacherName', 'academicYear', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'schoolId', 'name', 'level', 'teacherName', 'academicYear', 'divisor', 'passMark', 'createdAt', 'updatedAt']) &&
         isValidId(data.ownerId) &&
         data.schoolId == schoolId &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
         data.level is string && data.level.size() >= 1 && data.level.size() <= 60 &&
         data.teacherName is string && data.teacherName.size() >= 1 && data.teacherName.size() <= 120 &&
         data.academicYear is string && data.academicYear.size() >= 4 && data.academicYear.size() <= 32 &&
+        (!('divisor' in data) || (data.divisor is number && data.divisor > 0 && data.divisor <= 1000)) &&
+        (!('passMark' in data) || (data.passMark is number && data.passMark > 0 && data.passMark <= 1000)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -262,7 +264,7 @@ service cloud.firestore {
           incoming().schoolId == existing().schoolId &&
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
-          (isAdmin() || incoming().diff(existing()).affectedKeys().hasOnly(['name', 'level', 'teacherName', 'academicYear', 'updatedAt']));
+          (isAdmin() || incoming().diff(existing()).affectedKeys().hasOnly(['name', 'level', 'teacherName', 'academicYear', 'divisor', 'passMark', 'updatedAt']));
         allow delete: if isVerified() && isValidId(schoolId) && isValidId(classId) && (existing().ownerId == request.auth.uid || isAdmin());
       }
 

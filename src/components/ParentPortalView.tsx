@@ -7,7 +7,6 @@ import { computeClassResults, formatRank } from '../utils/calculations';
 import { exportFeeReceiptPDF, exportStudentReportCardPDF } from '../utils/exports';
 import { sendBrowserPushNotification } from '../utils/pushNotifications';
 import { MessagingView } from './MessagingView';
-import { ProgressionChart } from './ProgressionChart';
 import { studentMatchesQuery } from '../utils/studentSearch';
 import { StudentSearchInput } from './StudentSearchInput';
 
@@ -53,14 +52,6 @@ export const ParentPortalView: React.FC<ParentPortalViewProps> = ({
   }, [dataset.students, dataset.subjects, dataset.grades, student, selectedTerm]);
 
   const studentResult = results.find((r) => r.student.id === student?.id);
-
-  const classTermAverages = useMemo<[number | null, number | null, number | null]>(() => {
-    if (!student) return [null, null, null];
-    const r1 = computeClassResults(dataset.students, dataset.subjects, dataset.grades, student.classId, 1);
-    const r2 = computeClassResults(dataset.students, dataset.subjects, dataset.grades, student.classId, 2);
-    const r3 = computeClassResults(dataset.students, dataset.subjects, dataset.grades, student.classId, 3);
-    return [r1.stats.classAverage, r2.stats.classAverage, r3.stats.classAverage];
-  }, [dataset.students, dataset.subjects, dataset.grades, student]);
 
   const studentAttendance = dataset.attendance.filter((a) => a.studentId === student?.id);
   const studentFees = dataset.fees.filter((f) => f.studentId === student?.id);
@@ -226,7 +217,7 @@ export const ParentPortalView: React.FC<ParentPortalViewProps> = ({
             />
           )}
 
-          {/* Grades & Remarks + Progression Chart */}
+          {/* Grades & Remarks */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             <div className="lg:col-span-2 bg-white border border-slate-200 rounded-xl p-5">
               <div className="flex items-center justify-between mb-4">
@@ -255,7 +246,7 @@ export const ParentPortalView: React.FC<ParentPortalViewProps> = ({
                       <tr key={sd.subject.id}>
                         <td className="py-2.5 pr-3 font-semibold text-slate-900">{sd.subject.name}</td>
                         <td className="py-2.5 px-3 text-right font-mono-num font-bold text-slate-900">
-                          {sd.score !== null ? `${sd.score.toFixed(2)}/${sd.subject.scale}` : '—'}
+                          {sd.score !== null ? sd.score.toFixed(2) : '—'}
                         </td>
                         <td className="py-2.5 px-3 text-center font-mono-num text-slate-600">
                           {sd.subject.coefficient}
@@ -272,21 +263,6 @@ export const ParentPortalView: React.FC<ParentPortalViewProps> = ({
             </div>
 
             <div className="space-y-6">
-              <div className="bg-white border border-slate-200 rounded-xl p-5">
-                <h3 className="text-base font-bold text-slate-900 mb-3">{t.bulletins.progressionTitle}</h3>
-                <ProgressionChart
-                  studentName={student.firstName}
-                  studentTerms={[
-                    studentResult.termAverages.term1,
-                    studentResult.termAverages.term2,
-                    studentResult.termAverages.term3,
-                  ]}
-                  classTerms={classTermAverages}
-                  lang={lang}
-                  compact
-                />
-              </div>
-
               {/* Online Tuition Payment */}
               <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
                 <h3 className="text-base font-bold text-slate-900">{t.parentPortal.payTuitionOnline}</h3>

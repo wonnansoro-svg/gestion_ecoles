@@ -3,9 +3,8 @@ import React, { useMemo, useState } from 'react';
 import { AppDataset } from '../data/defaultSeed';
 import { getTranslations } from '../i18n';
 import { ClassStatistics, Language, StudentTermResult, Term } from '../types';
-import { computeClassResults, formatRank } from '../utils/calculations';
+import { formatRank } from '../utils/calculations';
 import { exportAllReportCardsPDF, exportStudentReportCardPDF } from '../utils/exports';
-import { ProgressionChart } from './ProgressionChart';
 import { studentMatchesQuery } from '../utils/studentSearch';
 import { StudentSearchInput } from './StudentSearchInput';
 
@@ -44,13 +43,6 @@ export const ReportCardView: React.FC<ReportCardViewProps> = ({
     if (matchingResults.length === 0) return null;
     return matchingResults.find((r) => r.student.id === selectedStudentId) ?? matchingResults[0];
   }, [matchingResults, selectedStudentId]);
-
-  const classTermAverages = useMemo<[number | null, number | null, number | null]>(() => {
-    const r1 = computeClassResults(dataset.students, dataset.subjects, dataset.grades, selectedClassId, 1);
-    const r2 = computeClassResults(dataset.students, dataset.subjects, dataset.grades, selectedClassId, 2);
-    const r3 = computeClassResults(dataset.students, dataset.subjects, dataset.grades, selectedClassId, 3);
-    return [r1.stats.classAverage, r2.stats.classAverage, r3.stats.classAverage];
-  }, [dataset.students, dataset.subjects, dataset.grades, selectedClassId]);
 
   const school = dataset.school;
   const schoolClass = dataset.classes.find((c) => c.id === selectedClassId);
@@ -200,7 +192,6 @@ export const ReportCardView: React.FC<ReportCardViewProps> = ({
               <thead>
                 <tr className="bg-slate-100 text-xs font-bold text-slate-700 border-b border-slate-200">
                   <th className="py-2.5 px-3 border-r border-slate-200">{t.bulletins.subject}</th>
-                  <th className="py-2.5 px-2 text-center border-r border-slate-200">{t.bulletins.scale}</th>
                   <th className="py-2.5 px-3 text-right border-r border-slate-200">{t.bulletins.grade}</th>
                   <th className="py-2.5 px-2 text-center border-r border-slate-200">{t.bulletins.coeff}</th>
                   <th className="py-2.5 px-3 text-right border-r border-slate-200">{t.bulletins.weighted}</th>
@@ -213,9 +204,6 @@ export const ReportCardView: React.FC<ReportCardViewProps> = ({
                   <tr key={sd.subject.id}>
                     <td className="py-2 px-3 font-medium text-slate-900 border-r border-slate-200">
                       {sd.subject.name}
-                    </td>
-                    <td className="py-2 px-2 text-center font-mono-num text-xs text-slate-500 border-r border-slate-200">
-                      /{sd.subject.scale}
                     </td>
                     <td className="py-2 px-3 text-right font-mono-num font-bold text-slate-900 border-r border-slate-200">
                       {sd.score !== null ? sd.score.toFixed(2) : '—'}
@@ -297,22 +285,6 @@ export const ReportCardView: React.FC<ReportCardViewProps> = ({
                 </span>
               </div>
             </div>
-          </div>
-
-          {/* Embedded Progression Chart */}
-          <div className="mt-5 border border-slate-200 rounded-lg p-4 print-break-inside-avoid">
-            <h3 className="text-sm font-bold text-slate-900 mb-2">{t.bulletins.progressionTitle}</h3>
-            <ProgressionChart
-              studentName={`${activeResult.student.lastName.toUpperCase()} ${activeResult.student.firstName}`}
-              studentTerms={[
-                activeResult.termAverages.term1,
-                activeResult.termAverages.term2,
-                activeResult.termAverages.term3,
-              ]}
-              classTerms={classTermAverages}
-              lang={lang}
-              compact
-            />
           </div>
 
           {/* Official Signatures */}

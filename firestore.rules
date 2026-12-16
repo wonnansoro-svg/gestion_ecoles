@@ -98,7 +98,7 @@ service cloud.firestore {
         isValidId(data.classId) &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
         data.coefficient is number && data.coefficient >= 0.5 && data.coefficient <= 20 &&
-        data.scale in [10, 20] &&
+        data.scale in [10, 20, 50] &&
         (!('teacherName' in data) || (data.teacherName is string && data.teacherName.size() <= 120)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -136,7 +136,7 @@ service cloud.firestore {
         isValidId(data.subjectId) &&
         data.parentEmail is string && data.parentEmail.size() <= 160 &&
         data.term in [1, 2, 3] &&
-        data.scale in [10, 20] &&
+        data.scale in [10, 20, 50] &&
         data.score is number && data.score >= 0 && data.score <= data.scale &&
         data.remark is string && data.remark.size() <= 300 &&
         (!('subjectName' in data) || (data.subjectName is string && data.subjectName.size() <= 100)) &&

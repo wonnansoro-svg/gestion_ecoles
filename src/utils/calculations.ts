@@ -1,6 +1,7 @@
 import {
   ClassStatistics,
   Grade,
+  GradeScale,
   Language,
   Student,
   StudentTermResult,
@@ -9,8 +10,8 @@ import {
   Term,
 } from '../types';
 
-export function normalizeTo20(score: number, scale: 10 | 20): number {
-  return scale === 10 ? score * 2 : score;
+export function normalizeTo20(score: number, scale: GradeScale): number {
+  return scale === 20 ? score : (score * 20) / scale;
 }
 
 export function getAppreciation(avgOn20: number | null) {

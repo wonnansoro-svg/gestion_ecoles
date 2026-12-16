@@ -9,12 +9,14 @@ import {
   DEFAULT_PRIMARY_SUBJECTS,
   DEFAULT_PASS_MARK,
   defaultDivisor,
-  MAX_PRIMARY_SCORE,
   formatPrimaryNumber,
   formatPrimaryRank,
   isPrimaryClass,
   PRIMARY_COURSES,
   PRIMARY_LEVEL,
+  primaryCourseOf,
+  primaryScaleFor,
+  primarySubjectScale,
   PrimaryRow,
   usePrimarySheetSettings,
 } from '../utils/primary';
@@ -171,9 +173,10 @@ export const PrimarySchoolView: React.FC<PrimarySchoolViewProps> = ({
       });
     const parsed = parseScore(raw);
     const existing = findGrade(row.student.id, subject.id);
+    const scale = primarySubjectScale(schoolClass, subject);
 
-    if (parsed === undefined || (parsed !== null && (parsed < 0 || parsed > MAX_PRIMARY_SCORE))) {
-      setCellError(p.invalidScore.replace('{max}', String(MAX_PRIMARY_SCORE)));
+    if (parsed === undefined || (parsed !== null && (parsed < 0 || parsed > scale))) {
+      setCellError(p.invalidScore.replace('{max}', String(scale)));
       clearDraft();
       return;
     }
@@ -184,7 +187,9 @@ export const PrimarySchoolView: React.FC<PrimarySchoolViewProps> = ({
       if (existing) await onDeleteGrade(existing.id);
       return;
     }
-    if (existing && existing.score === parsed && existing.scale === MAX_PRIMARY_SCORE) return;
+    if (existing && existing.score === parsed && existing.scale === scale) return;
+    // Keep the subject's stored scale in step with the course rule (e.g. an older CE1 class saved /20).
+    if (subject.scale !== scale) await onUpsertSubject({ ...subject, scale });
     await onUpsertGrade({
       id: existing?.id || `grd-${row.student.id}-${subject.id}-t${selectedTerm}`,
       ownerId: dataset.school.ownerId,
@@ -195,7 +200,7 @@ export const PrimarySchoolView: React.FC<PrimarySchoolViewProps> = ({
       parentEmail: row.student.parentEmail,
       term: selectedTerm,
       score: parsed,
-      scale: MAX_PRIMARY_SCORE,
+      scale,
       remark: existing?.remark ?? '',
       subjectName: subject.name,
       coefficient: subject.coefficient,
@@ -239,7 +244,7 @@ export const PrimarySchoolView: React.FC<PrimarySchoolViewProps> = ({
         classId: id,
         name,
         coefficient: 1,
-        scale: MAX_PRIMARY_SCORE,
+        scale: primaryScaleFor(newCourse, name),
         teacherName: newTeacher.trim(),
       });
     }
@@ -256,14 +261,15 @@ export const PrimarySchoolView: React.FC<PrimarySchoolViewProps> = ({
   const handleAddSubject = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newSubject.trim() || !schoolClass) return;
+    const name = newSubject.trim().toUpperCase();
     await onUpsertSubject({
       id: `sub-${Date.now()}`,
       ownerId: dataset.school.ownerId,
       schoolId: dataset.school.id,
       classId,
-      name: newSubject.trim().toUpperCase(),
+      name,
       coefficient: 1,
-      scale: MAX_PRIMARY_SCORE,
+      scale: primaryScaleFor(primaryCourseOf(schoolClass.name), name),
       teacherName: schoolClass.teacherName,
     });
     setNewSubject('');
@@ -287,7 +293,9 @@ export const PrimarySchoolView: React.FC<PrimarySchoolViewProps> = ({
   const commitSubjectName = async (subj: Subject) => {
     const name = subjectNames[subj.id]?.trim();
     setSubjectNames(({ [subj.id]: _x, ...rest }) => rest);
-    if (name && name !== subj.name) await onUpsertSubject({ ...subj, name });
+    if (name && name !== subj.name) {
+      await onUpsertSubject({ ...subj, name, scale: primarySubjectScale(schoolClass, { ...subj, name }) });
+    }
   };
 
   // ---------- Setup: enrollment ----------
@@ -498,6 +506,7 @@ export const PrimarySchoolView: React.FC<PrimarySchoolViewProps> = ({
                     {subjects.map((s) => (
                       <th key={s.id} className="py-2.5 px-1.5 text-center whitespace-nowrap">
                         {s.name}
+                        <span className="block text-[10px] font-semibold text-slate-500">/{primarySubjectScale(schoolClass, s)}</span>
                         {s.coefficient !== 1 && (
                           <span className="block text-[10px] font-semibold text-primary-700">coef. {formatPrimaryNumber(s.coefficient)}</span>
                         )}

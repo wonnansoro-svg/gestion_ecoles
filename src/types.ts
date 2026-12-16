@@ -1,6 +1,6 @@
 export type Language = 'fr' | 'en';
 export type Term = 1 | 2 | 3;
-export type GradeScale = 10 | 20;
+export type GradeScale = 10 | 20 | 50;
 export type Gender = 'M' | 'F';
 export type AttendanceStatus = 'present' | 'absent' | 'late';
 export type PaymentMethod = 'cash' | 'mobile_money' | 'card' | 'bank_transfer';

@@ -3,7 +3,7 @@ import React, { useState } from 'react';
 import { AppDataset } from '../data/defaultSeed';
 import { getTranslations } from '../i18n';
 import { studentMatchesQuery } from '../utils/studentSearch';
-import { Grade, Language, StudentTermResult, Term } from '../types';
+import { Grade, GradeScale, Language, StudentTermResult, Term } from '../types';
 import { formatRank } from '../utils/calculations';
 
 interface GradeEntryViewProps {
@@ -40,7 +40,7 @@ export const GradeEntryView: React.FC<GradeEntryViewProps> = ({
     subjectId: string,
     subjectName: string,
     coefficient: number,
-    scale: 10 | 20,
+    scale: GradeScale,
     rawVal: string
   ) => {
     if (rawVal === '') return;
@@ -83,7 +83,7 @@ export const GradeEntryView: React.FC<GradeEntryViewProps> = ({
     subjectId: string,
     subjectName: string,
     coefficient: number,
-    scale: 10 | 20,
+    scale: GradeScale,
     remark: string
   ) => {
     const existing = dataset.grades.find(

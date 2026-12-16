@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Grade, SchoolClass, Student, Subject, Term } from '../types';
+import { Grade, GradeScale, SchoolClass, Student, Subject, Term } from '../types';
 
 /** Level value that marks a class as a primary-school class. */
 export const PRIMARY_LEVEL = 'Primaire';
@@ -13,8 +13,45 @@ export function isPrimaryClass(c: SchoolClass | undefined): boolean {
   return !!c && c.level.trim().toLowerCase() === PRIMARY_LEVEL.toLowerCase();
 }
 
-/** Highest grade the database accepts (grades are stored with scale 20). */
-export const MAX_PRIMARY_SCORE = 20;
+/** Scale of a primary subject when the course gives no rule (CP1, CP2, unknown course). */
+export const DEFAULT_PRIMARY_SCALE: GradeScale = 20;
+
+/** Courses whose grades are out of 50, except the dictation which stays out of 20. */
+const COURSES_ON_50 = ['CE1', 'CE2', 'CM1', 'CM2'];
+
+/** Course (CP1 … CM2) found in a class name such as "CE1", "CM2 A" or "CE 2"; null when none. */
+export function primaryCourseOf(name: string): string | null {
+  const m = name.toUpperCase().match(/\b(CP|CE|CM)\s*-?\s*([12])\b/);
+  return m ? `${m[1]}${m[2]}` : null;
+}
+
+/** True for the dictation subject: "DICT", "Dictée", "DICTEE" … */
+export function isDictationSubject(name: string): boolean {
+  return name
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .trim()
+    .toUpperCase()
+    .startsWith('DICT');
+}
+
+/**
+ * Scale of a subject for a primary course: CE1, CE2, CM1, CM2 → /50, except dictation /20.
+ * Other courses keep `fallback` (the subject's stored scale, /20 by default).
+ */
+export function primaryScaleFor(
+  course: string | null,
+  subjectName: string,
+  fallback: GradeScale = DEFAULT_PRIMARY_SCALE
+): GradeScale {
+  if (course && COURSES_ON_50.includes(course)) return isDictationSubject(subjectName) ? 20 : 50;
+  return fallback;
+}
+
+/** Scale of a subject of a primary class, from the course written in the class name. */
+export function primarySubjectScale(c: SchoolClass | undefined, subject: Subject): GradeScale {
+  return primaryScaleFor(c ? primaryCourseOf(c.name) : null, subject.name, subject.scale || DEFAULT_PRIMARY_SCALE);
+}
 
 /** Default pass mark: an average of 5 (averages are usually out of 10 in primary school). */
 export const DEFAULT_PASS_MARK = 5;

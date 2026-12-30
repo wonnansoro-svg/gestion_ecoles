@@ -1,51 +1,80 @@
 import {
+  ArrowLeftRight,
+  ArrowRightLeft,
   Bell,
   BookOpen,
   Building2,
   Calculator,
+  CalendarRange,
   CheckCircle2,
   ClipboardCheck,
+  ClipboardList,
   CreditCard,
   FileText,
-  GraduationCap,
   Globe,
+  GraduationCap,
   LayoutDashboard,
-  LogIn,
   LogOut,
   Menu,
   MessageSquare,
   Monitor,
-  RefreshCw,
+  Phone,
+  School as SchoolIcon,
   Search,
-  ShieldCheck,
+  SlidersHorizontal,
   Table2,
+  UserCog,
   Users,
   WifiOff,
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion, MotionConfig } from 'motion/react';
-import React, { Component, ErrorInfo, ReactNode, useMemo, useState } from 'react';
-import { AttendanceAlertsView } from './components/AttendanceAlertsView';
-import { AveragesView } from './components/AveragesView';
-import { ClassRosterView } from './components/ClassRosterView';
-import { DashboardView } from './components/DashboardView';
-import { FeesModuleView } from './components/FeesModuleView';
-import { GradeEntryView } from './components/GradeEntryView';
-import { MessagingView } from './components/MessagingView';
-import { OnboardingView } from './components/OnboardingView';
-import { ParentPortalView } from './components/ParentPortalView';
-import { PrimarySchoolView } from './components/PrimarySchoolView';
-import { ReportCardView } from './components/ReportCardView';
-import { SchoolSetupView } from './components/SchoolSetupView';
+import React, { Component, ErrorInfo, lazy, ReactNode, Suspense, useCallback, useMemo, useRef, useState } from 'react';
+import { LoadingScreen, LoginView, VerifyEmailView, WorkspaceGate } from './components/auth/AuthScreen';
 import { WindowsInstallModal } from './components/WindowsInstallModal';
+import { Empty } from './components/ui';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
 import { usePWAInstall } from './hooks/usePWAInstall';
 import { useSchoolStore } from './hooks/useSchoolStore';
+import { Session, useSession, workspaceKey } from './hooks/useSession';
 import { getTranslations } from './i18n';
-import { Language, NavTab, PortalMode, Term } from './types';
-import { computeClassResults } from './utils/calculations';
+import { Language, NavTab, Term, Workspace } from './types';
+import { classResults, termLabel, termsOf } from './utils/calculations';
+import { hasPrimary, hasSecondary } from './utils/presets';
+import { isPrimaryClass } from './utils/primary';
 import { requestPushPermission, sendBrowserPushNotification } from './utils/pushNotifications';
+import { buildReports } from './utils/reports';
+import { permissionsOf, pick, ROLE_LABELS, ROLE_TABS } from './utils/roles';
 import { normalizeSearchText, studentMatchesQuery } from './utils/studentSearch';
+
+// Each profile only downloads its own pages.
+const page = <T extends object>(load: () => Promise<T>, name: keyof T) =>
+  lazy(async () => ({ default: (await load())[name] as React.FC<any> })); // eslint-disable-line @typescript-eslint/no-explicit-any
+const dashboards = () => import('./components/roles/Dashboards');
+const DASHBOARDS = {
+  director: page(dashboards, 'DirectorDashboard'),
+  educator: page(dashboards, 'EducatorDashboard'),
+  teacher: page(dashboards, 'TeacherDashboard'),
+  accountant: page(dashboards, 'AccountantDashboard'),
+};
+const AttendanceAlertsView = page(() => import('./components/AttendanceAlertsView'), 'AttendanceAlertsView');
+const AveragesView = page(() => import('./components/AveragesView'), 'AveragesView');
+const ClassRosterView = page(() => import('./components/ClassRosterView'), 'ClassRosterView');
+const ContactsView = page(() => import('./components/roles/ContactsView'), 'ContactsView');
+const EvaluationsView = page(() => import('./components/roles/EvaluationsView'), 'EvaluationsView');
+const FinanceView = page(() => import('./components/finance/FinanceView'), 'FinanceView');
+const GradeEntryView = page(() => import('./components/GradeEntryView'), 'GradeEntryView');
+const GradingView = page(() => import('./components/roles/GradingView'), 'GradingView');
+const MessagingView = page(() => import('./components/MessagingView'), 'MessagingView');
+const ParentPortalView = page(() => import('./components/ParentPortalView'), 'ParentPortalView');
+const PrimarySchoolView = page(() => import('./components/PrimarySchoolView'), 'PrimarySchoolView');
+const ProfileView = page(() => import('./components/roles/ProfileView'), 'ProfileView');
+const ReportCardView = page(() => import('./components/ReportCardView'), 'ReportCardView');
+const StaffView = page(() => import('./components/roles/StaffView'), 'StaffView');
+const StructureView = page(() => import('./components/roles/StructureView'), 'StructureView');
+const StudentsView = page(() => import('./components/roles/StudentsView'), 'StudentsView');
+const YearView = page(() => import('./components/roles/YearView'), 'YearView');
+const TransfersView = page(() => import('./components/roles/TransfersView'), 'TransfersView');
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -87,14 +116,56 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundaryS
 }
 
 export default function App() {
+  return (
+    <AppErrorBoundary>
+      <Gate />
+    </AppErrorBoundary>
+  );
+}
+
+/** Nothing of a school is loaded before the sign-in and the choice of a space. */
+function Gate() {
+  const session = useSession();
+  const [choosing, setChoosing] = useState(false);
+  if (!session.authReady) return <LoadingScreen />;
+  if (!session.user) return <LoginView session={session} />;
+  if (!session.verified) return <VerifyEmailView session={session} />;
+  if (!session.workspaces) return <LoadingScreen />;
+  if (!session.active || choosing) {
+    return (
+      <WorkspaceGate
+        session={{
+          ...session,
+          selectWorkspace: (w) => {
+            session.selectWorkspace(w);
+            setChoosing(false);
+          },
+          redeemCode: async (code, name) => {
+            await session.redeemCode(code, name);
+            setChoosing(false);
+          },
+          createSchool: async (input, importLegacy) => {
+            await session.createSchool(input, importLegacy);
+            setChoosing(false);
+          },
+        }}
+      />
+    );
+  }
+  return <Shell key={workspaceKey(session.active)} session={session} workspace={session.active} onSwitch={() => setChoosing(true)} />;
+}
+
+function Shell({ session, workspace, onSwitch }: { session: Session; workspace: Workspace; onSwitch: () => void }) {
+  const { role } = workspace;
+  const user = session.user!;
   const [lang, setLang] = useState<Language>('fr');
-  const [portalMode, setPortalMode] = useState<PortalMode>('teacher');
   const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
   const [selectedClassId, setSelectedClassId] = useState<string>('');
   const [selectedTerm, setSelectedTerm] = useState<Term>(1);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [installModalOpen, setInstallModalOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [averagesStudentId, setAveragesStudentId] = useState<string>('');
   const [globalQuery, setGlobalQuery] = useState('');
   const [globalSearchOpen, setGlobalSearchOpen] = useState(false);
@@ -104,99 +175,218 @@ export default function App() {
 
   const { isOnline } = useOnlineStatus();
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
-  const store = useSchoolStore(isOnline);
-  const t = getTranslations(lang);
-
-  const showToast = (msg: string) => {
+  const showToast = useCallback((msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast(null), 3200);
-  };
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(null), 4000);
+  }, []);
+  const store = useSchoolStore(workspace, user, showToast);
+  const t = getTranslations(lang);
+  const L = pick(lang);
+  const can = permissionsOf(role);
+  const { dataset } = store;
+  const { school } = dataset;
+  const userName = store.member?.displayName || user.displayName || user.email || ROLE_LABELS[role][lang];
+  // A school going from terms to semesters has no third period any more.
+  const term = termsOf(school).includes(selectedTerm) ? selectedTerm : 1;
+  const termOpen = !(school.closedTerms ?? []).includes(term);
 
-  // Ensure selectedClassId stays valid if classes change
-  const effectiveClassId = useMemo(() => {
-    if (store.dataset.classes.some((c) => c.id === selectedClassId)) {
-      return selectedClassId;
-    }
-    return store.dataset.classes[0]?.id || '';
-  }, [store.dataset.classes, selectedClassId]);
+  const effectiveClassId = dataset.classes.some((c) => c.id === selectedClassId) ? selectedClassId : dataset.classes[0]?.id || '';
+  const currentClass = dataset.classes.find((c) => c.id === effectiveClassId);
+  // Weighted averages on 20 only concern secondary classes; primary has its own page.
+  const secondary = useMemo(() => {
+    const classes = dataset.classes.filter((c) => !isPrimaryClass(c));
+    const ids = new Set(classes.map((c) => c.id));
+    return { ...dataset, classes, students: dataset.students.filter((s) => ids.has(s.classId)) };
+  }, [dataset]);
+  const secondaryClassId = secondary.classes.some((c) => c.id === effectiveClassId) ? effectiveClassId : secondary.classes[0]?.id || '';
 
+  const needsResults = ['bulletins', 'roster', 'grades'].includes(activeTab);
+  const resultsClassId = activeTab === 'bulletins' ? effectiveClassId : secondaryClassId;
   const { results, stats } = useMemo(
-    () =>
-      computeClassResults(
-        store.dataset.students,
-        store.dataset.subjects,
-        store.dataset.grades,
-        effectiveClassId,
-        selectedTerm
-      ),
-    [store.dataset.students, store.dataset.subjects, store.dataset.grades, effectiveClassId, selectedTerm]
+    () => classResults(dataset, needsResults ? resultsClassId : '', term),
+    [dataset, needsResults, resultsClassId, term]
   );
 
   // Header search across every class: matches name or matricule.
   const globalMatches = useMemo(() => {
     if (!normalizeSearchText(globalQuery)) return [];
-    return store.dataset.students.filter((s) => studentMatchesQuery(s, globalQuery)).slice(0, 8);
-  }, [store.dataset.students, globalQuery]);
+    return dataset.students.filter((s) => studentMatchesQuery(s, globalQuery)).slice(0, 8);
+  }, [dataset.students, globalQuery]);
 
-  const openStudentAverages = (studentId: string) => {
-    const st = store.dataset.students.find((s) => s.id === studentId);
+  const openStudent = (studentId: string) => {
+    const st = dataset.students.find((s) => s.id === studentId);
     if (!st) return;
     setSelectedClassId(st.classId);
     setAveragesStudentId(st.id);
-    setActiveTab('averages');
+    setActiveTab('bulletins');
     setGlobalQuery('');
     setGlobalSearchOpen(false);
   };
+  const open = (tab: NavTab, classId?: string) => {
+    if (classId) setSelectedClassId(classId);
+    setActiveTab(tab);
+  };
 
+  const cls = 'w-4 h-4';
   const navItems: { id: NavTab; label: string; icon: React.ReactNode }[] = [
-    { id: 'dashboard', label: t.nav.dashboard, icon: <LayoutDashboard className="w-4 h-4" /> },
-    { id: 'school', label: t.nav.school, icon: <Building2 className="w-4 h-4" /> },
-    { id: 'grades', label: t.nav.grades, icon: <BookOpen className="w-4 h-4" /> },
-    { id: 'averages', label: t.nav.averages, icon: <Calculator className="w-4 h-4" /> },
-    { id: 'primary', label: t.nav.primary, icon: <GraduationCap className="w-4 h-4" /> },
-    { id: 'bulletins', label: t.nav.bulletins, icon: <FileText className="w-4 h-4" /> },
-    { id: 'roster', label: t.nav.roster, icon: <Table2 className="w-4 h-4" /> },
-    { id: 'attendance', label: t.nav.attendance, icon: <ClipboardCheck className="w-4 h-4" /> },
-    { id: 'fees', label: t.nav.fees, icon: <CreditCard className="w-4 h-4" /> },
-    { id: 'messages', label: t.nav.messages, icon: <MessageSquare className="w-4 h-4" /> },
+    { id: 'dashboard', label: t.nav.dashboard, icon: <LayoutDashboard className={cls} /> },
+    { id: 'profile', label: L('Établissement', 'School profile'), icon: <Building2 className={cls} /> },
+    { id: 'school', label: L('Classes & Matières', 'Classes & Subjects'), icon: <SchoolIcon className={cls} /> },
+    { id: 'students', label: L('Élèves', 'Students'), icon: <Users className={cls} /> },
+    { id: 'staff', label: L('Personnel & Codes', 'Staff & Codes'), icon: <UserCog className={cls} /> },
+    { id: 'grading', label: L('Calcul des notes', 'Grading setup'), icon: <SlidersHorizontal className={cls} /> },
+    { id: 'year', label: L('Années scolaires', 'School years'), icon: <CalendarRange className={cls} /> },
+    { id: 'evaluations', label: L('Devoirs & Interrogations', 'Assessments'), icon: <ClipboardList className={cls} /> },
+    { id: 'grades', label: t.nav.grades, icon: <BookOpen className={cls} /> },
+    { id: 'primary', label: t.nav.primary, icon: <GraduationCap className={cls} /> },
+    { id: 'averages', label: L('Moyennes', 'Averages'), icon: <Calculator className={cls} /> },
+    { id: 'bulletins', label: L('Bulletins', 'Report cards'), icon: <FileText className={cls} /> },
+    { id: 'roster', label: t.nav.roster, icon: <Table2 className={cls} /> },
+    { id: 'attendance', label: t.nav.attendance, icon: <ClipboardCheck className={cls} /> },
+    { id: 'transfers', label: L('Permutations', 'Transfers'), icon: <ArrowRightLeft className={cls} /> },
+    { id: 'contacts', label: L('Contacts parents', 'Parent contacts'), icon: <Phone className={cls} /> },
+    { id: 'messages', label: t.nav.messages, icon: <MessageSquare className={cls} /> },
+    { id: 'fees', label: t.nav.fees, icon: <CreditCard className={cls} /> },
   ];
+  const showPrimary = dataset.classes.some(isPrimaryClass) || (role === 'director' && hasPrimary(school.type) && school.type !== undefined);
+  const showSecondary = secondary.classes.length > 0 || hasSecondary(school.type);
+  const allowed = new Set(
+    role === 'parent'
+      ? []
+      : ROLE_TABS[role].filter((id) => (id === 'primary' ? showPrimary : ['averages', 'roster', 'grades'].includes(id) ? showSecondary : true))
+  );
+  const group = (title: string, ids: NavTab[]) => ({ title, items: navItems.filter((i) => ids.includes(i.id) && allowed.has(i.id)) });
+  const groupedNav = [
+    group(t.navGroups.overview, ['dashboard']),
+    group(t.navGroups.school, ['profile', 'school', 'students', 'staff', 'grading', 'year']),
+    group(t.navGroups.assessment, ['evaluations', 'grades', 'primary', 'averages', 'bulletins', 'roster']),
+    group(t.navGroups.schoolLife, ['attendance', 'transfers', 'contacts', 'messages', 'fees']),
+  ].filter((g) => g.items.length > 0);
 
   const handleEnablePush = async () => {
     const perm = await requestPushPermission();
     setPushState(perm);
     if (perm === 'granted') {
-      await sendBrowserPushNotification(
-        'EduNote Pro',
-        lang === 'fr'
-          ? 'Les notifications push sont maintenant activées sur cet appareil.'
-          : 'Push notifications are now active on this device.'
-      );
+      await sendBrowserPushNotification('EduNote Pro', L('Les alertes s’affichent sur cet appareil quand votre espace est ouvert.', 'Alerts show on this device while your space is open.'));
       showToast(t.pushEnabled);
     }
   };
 
-  const groupedNav: { title: string; items: typeof navItems }[] = [
-    { title: t.navGroups.overview, items: navItems.filter((i) => i.id === 'dashboard') },
-    { title: t.navGroups.school, items: navItems.filter((i) => i.id === 'school' || i.id === 'primary') },
-    {
-      title: t.navGroups.assessment,
-      items: navItems.filter((i) => ['grades', 'averages', 'bulletins', 'roster'].includes(i.id)),
-    },
-    {
-      title: t.navGroups.schoolLife,
-      items: navItems.filter((i) => ['attendance', 'fees', 'messages'].includes(i.id)),
-    },
-  ];
+  const schoolName = school.name.trim() || workspace.schoolName;
+  const currentTitle = role === 'parent' ? t.nav.parent_portal : navItems.find((i) => i.id === activeTab)?.label ?? '';
 
-  const hasClasses = store.dataset.classes.length > 0;
-  const showOnboarding =
-    portalMode === 'teacher' && !hasClasses && activeTab !== 'school' && activeTab !== 'primary';
-  const schoolName = store.dataset.school.name.trim() || t.appName;
-  const currentTitle =
-    portalMode === 'parent' ? t.nav.parent_portal : navItems.find((i) => i.id === activeTab)?.label ?? '';
+  const publish = async () => {
+    if (!currentClass) return;
+    if (!window.confirm(L(`Publier les résultats de ${currentClass.name} (${termLabel(school, term)}) ? Les parents les verront aussitôt.`, `Publish ${currentClass.name} results to parents?`))) return;
+    if (await store.publishReports(buildReports(school, currentClass, results, stats, term, userName))) showToast(L('Résultats publiés aux parents', 'Results published'));
+  };
+  const publishedHere = dataset.reports.filter((r) => r.classId === effectiveClassId && r.term === term);
+  const unpublish = async () => {
+    if (await store.unpublishReports(publishedHere.map((r) => r.id))) showToast(L('Résultats retirés de l’espace parent', 'Results withdrawn'));
+  };
+
+  const renderPage = () => {
+    if (store.denied) {
+      return (
+        <Empty icon={<UserCog className="w-6 h-6" />} title={L('Accès fermé', 'Access closed')} text={L('Votre accès à cet établissement a été suspendu ou retiré. Contactez le chef d’établissement.', 'Your access was suspended. Contact the head of school.')}>
+          <button type="button" onClick={onSwitch} className="btn btn-primary">{L('Mes espaces', 'My spaces')}</button>
+        </Empty>
+      );
+    }
+    if (!store.ready) return <p className="py-20 text-center text-sm text-slate-600" role="status">{L('Chargement…', 'Loading…')}</p>;
+    const me = { uid: user.uid, name: userName };
+    if (role === 'parent') {
+      return <ParentPortalView store={store} lang={lang} user={me} onAddChild={onSwitch} onSendMessage={store.addMessage} />;
+    }
+    const classProps = { selectedClassId: effectiveClassId, onSelectClass: setSelectedClassId, lang, onToast: showToast };
+    const secondaryProps = { dataset: secondary, ...classProps, selectedClassId: secondaryClassId, selectedTerm: term, onSelectTerm: setSelectedTerm, results, stats };
+    const member = store.member;
+    switch (allowed.has(activeTab) ? activeTab : 'dashboard') {
+      case 'profile':
+        return <ProfileView store={store} lang={lang} onToast={showToast} />;
+      case 'school':
+        return <StructureView store={store} {...classProps} />;
+      case 'students':
+        return <StudentsView store={store} {...classProps} />;
+      case 'staff':
+        return <StaffView store={store} lang={lang} onToast={showToast} />;
+      case 'grading':
+        return <GradingView store={store} lang={lang} onToast={showToast} />;
+      case 'year':
+        return <YearView store={store} lang={lang} canChange={can.configure} onToast={showToast} onOpen={open} />;
+      case 'evaluations':
+        return <EvaluationsView store={store} {...classProps} term={term} onSelectTerm={setSelectedTerm} />;
+      case 'grades':
+        return (
+          <GradeEntryView
+            {...secondaryProps}
+            canEdit={can.grade && termOpen}
+            canEditSubject={(id: string) => !!member && (member.classIds.includes(secondaryClassId) || member.subjectIds.includes(id))}
+            onUpsertGrade={store.saveGrades}
+            onDeleteGrade={store.deleteGrade}
+          />
+        );
+      case 'primary':
+        return (
+          <PrimarySchoolView
+            dataset={dataset}
+            {...classProps}
+            selectedTerm={term}
+            onSelectTerm={setSelectedTerm}
+            onUpsertClass={store.saveClasses}
+            onUpsertSubject={store.saveSubjects}
+            onUpsertGrade={store.saveGrades}
+            onDeleteGrade={store.deleteGrade}
+            canGrade={can.grade && termOpen}
+            canConfigure={can.configure}
+          />
+        );
+      case 'averages':
+        return <AveragesView dataset={secondary} lang={lang} selectedStudentId={averagesStudentId} onSelectStudent={setAveragesStudentId} onOpenTab={open} />;
+      case 'bulletins':
+        return (
+          <ReportCardView
+            dataset={dataset}
+            {...classProps}
+            selectedTerm={term}
+            onSelectTerm={setSelectedTerm}
+            results={results}
+            stats={stats}
+            preferredStudentId={averagesStudentId}
+            publication={can.publish ? { publishedAt: publishedHere[0]?.publishedAtIso ?? null, onPublish: publish, onUnpublish: unpublish } : undefined}
+          />
+        );
+      case 'roster':
+        return <ClassRosterView {...secondaryProps} />;
+      case 'attendance':
+        return (
+          <AttendanceAlertsView
+            dataset={dataset}
+            {...classProps}
+            isOnline={isOnline}
+            canEdit={can.attendance}
+            onUpsertAttendance={store.saveAttendance}
+            onAddNotification={store.addNotifications}
+          />
+        );
+      case 'transfers':
+        return <TransfersView store={store} lang={lang} userName={userName} onToast={showToast} />;
+      case 'contacts':
+        return <ContactsView store={store} {...classProps} role={role} />;
+      case 'fees':
+        return <FinanceView store={store} lang={lang} canWrite={can.finance} user={me} onToast={showToast} />;
+      case 'messages':
+        return <MessagingView dataset={dataset} selectedClassId={effectiveClassId} onSelectClass={setSelectedClassId} lang={lang} senderRole={role} senderUid={user.uid} senderName={userName} onSendMessage={store.addMessage} />;
+      default: {
+        const Dashboard = DASHBOARDS[role];
+        return <Dashboard store={store} lang={lang} term={term} onSelectTerm={setSelectedTerm} onOpen={open} />;
+      }
+    }
+  };
 
   return (
-    <AppErrorBoundary>
+    <>
       <MotionConfig reducedMotion="user">
       <div className="min-h-screen bg-canvas text-slate-900 flex">
         {/* Mobile/Tablet Drawer Backdrop */}
@@ -223,12 +413,12 @@ export default function App() {
             {/* Brand */}
             <div className="flex items-center justify-between px-1 pt-1">
               <div className="flex items-center gap-3 min-w-0">
-                <img src="/icon.svg" alt="" className="w-10 h-10 rounded-xl shadow-lg shadow-black/20" />
+                <img src={school.logo || '/icon.svg'} alt="" className={`w-10 h-10 rounded-xl shadow-lg shadow-black/20 ${school.logo ? 'bg-white object-contain p-0.5' : ''}`} />
                 <div className="min-w-0">
                   <span className="block font-display text-lg font-extrabold tracking-tight text-white leading-tight">
                     {t.appName}
                   </span>
-                  <span className="block text-[11px] text-primary-200 truncate">{t.tagline}</span>
+                  <span className="block text-xs text-primary-200 truncate">{ROLE_LABELS[role][lang]}</span>
                 </div>
               </div>
               <button
@@ -241,40 +431,12 @@ export default function App() {
               </button>
             </div>
 
-            {/* Workspace Switcher: Teacher vs Parent Portal */}
-            <div className="relative grid grid-cols-2 p-1 bg-black/25 rounded-xl ring-1 ring-white/10">
-              {(['teacher', 'parent'] as PortalMode[]).map((mode) => (
-                <button
-                  key={mode}
-                  type="button"
-                  onClick={() => {
-                    setPortalMode(mode);
-                    if (mode === 'parent') setActiveTab('parent_portal');
-                    else if (activeTab === 'parent_portal') setActiveTab('dashboard');
-                    setSidebarOpen(false);
-                  }}
-                  className={`relative z-10 min-h-[38px] px-2 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap ${
-                    portalMode === mode ? 'text-slate-950' : 'text-primary-100 hover:text-white'
-                  }`}
-                >
-                  {portalMode === mode && (
-                    <motion.span
-                      layoutId="portal-pill"
-                      className="absolute inset-0 -z-10 rounded-lg bg-accent-500 shadow-md shadow-accent-900/30"
-                      transition={{ type: 'spring', stiffness: 420, damping: 34 }}
-                    />
-                  )}
-                  <span title={mode === 'teacher' ? t.teacherSpace : t.parentSpace}>{mode === 'teacher' ? t.teacherSpaceShort : t.parentSpaceShort}</span>
-                </button>
-              ))}
-            </div>
-
             {/* Navigation Links */}
-            {portalMode === 'teacher' ? (
+            {role !== 'parent' ? (
               <nav className="space-y-4" aria-label="Navigation principale">
                 {groupedNav.map((group) => (
                   <div key={group.title}>
-                    <p className="px-3 mb-1.5 text-[10px] font-bold uppercase tracking-[0.12em] text-primary-300/80">
+                    <p className="px-3 mb-1.5 text-[11px] font-bold uppercase tracking-[0.12em] text-primary-300/80">
                       {group.title}
                     </p>
                     <div className="space-y-0.5">
@@ -321,7 +483,7 @@ export default function App() {
                   <Users className="w-4 h-4 text-accent-400" />
                   {t.nav.parent_portal}
                 </div>
-                <p className="text-xs text-primary-200 px-2 leading-relaxed">{t.parentPortal.accessPrompt}</p>
+                <p className="text-xs text-primary-200 px-2 leading-relaxed">{L('Résultats, absences, scolarité et messages de vos enfants.', 'Your children’s results, attendance, fees and messages.')}</p>
               </div>
             )}
           </div>
@@ -336,7 +498,7 @@ export default function App() {
                       <span className="absolute inline-flex h-full w-full rounded-full bg-primary-400 opacity-60 animate-ping" />
                       <span className="relative inline-flex w-2 h-2 rounded-full bg-primary-400" />
                     </span>
-                    <span className="text-primary-100">{t.online}</span>
+                    <span className="text-primary-100">{store.hasPendingWrites ? L('En ligne · envoi en cours', 'Online · syncing') : t.online}</span>
                   </>
                 ) : (
                   <>
@@ -345,29 +507,13 @@ export default function App() {
                   </>
                 )}
               </span>
-              {store.pendingOps.length > 0 && (
-                <span className="font-mono-num text-[11px] text-accent-200">
-                  {store.pendingOps.length} {t.pendingSync}
-                </span>
-              )}
+              {store.hasPendingWrites && !isOnline && <span className="text-xs text-accent-200">{L('Saisies en attente d’envoi', 'Waiting to sync')}</span>}
             </div>
-            {store.pendingOps.length > 0 && isOnline && store.user && (
-              <button
-                type="button"
-                onClick={() => store.syncPendingNow()}
-                disabled={store.syncing}
-                className="w-full min-h-[36px] inline-flex items-center justify-center gap-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-xs font-semibold text-white disabled:opacity-60"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${store.syncing ? 'animate-spin' : ''}`} />
-                {t.syncNow}
-              </button>
-            )}
-
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
                 onClick={handleEnablePush}
-                className="min-h-[40px] flex items-center justify-center gap-1.5 rounded-lg bg-white/5 hover:bg-white/10 ring-1 ring-white/10 px-2 text-[11px] font-semibold text-primary-50 transition"
+                className="min-h-[40px] flex items-center justify-center gap-1.5 rounded-lg bg-white/5 hover:bg-white/10 ring-1 ring-white/10 px-2 text-xs font-semibold text-primary-50 transition"
                 title={pushState === 'granted' ? t.pushEnabled : t.enablePush}
               >
                 <Bell className={`w-3.5 h-3.5 ${pushState === 'granted' ? 'text-primary-300' : 'text-accent-400'}`} />
@@ -377,7 +523,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setInstallModalOpen(true)}
-                  className="min-h-[40px] flex items-center justify-center gap-1.5 rounded-lg bg-white/5 hover:bg-white/10 ring-1 ring-white/10 px-2 text-[11px] font-semibold text-primary-50 transition"
+                  className="min-h-[40px] flex items-center justify-center gap-1.5 rounded-lg bg-white/5 hover:bg-white/10 ring-1 ring-white/10 px-2 text-xs font-semibold text-primary-50 transition"
                   title={t.installWindows}
                 >
                   <Monitor className="w-3.5 h-3.5 text-accent-400" />
@@ -388,41 +534,22 @@ export default function App() {
               )}
             </div>
 
-            {store.user ? (
-              <div className="flex items-center justify-between gap-2 p-2 rounded-lg bg-white/5 ring-1 ring-white/10">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="w-8 h-8 shrink-0 rounded-full bg-accent-500 text-slate-950 text-xs font-bold flex items-center justify-center">
-                    {(store.user.displayName || store.user.email || '?').slice(0, 1).toUpperCase()}
-                  </span>
-                  <div className="min-w-0">
-                    <p className="text-xs font-semibold text-white truncate">
-                      {store.user.displayName || store.user.email}
-                    </p>
-                    <p className="text-[11px] text-primary-300 inline-flex items-center gap-1">
-                      <ShieldCheck className="w-3 h-3" /> {t.cloudSync}
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => store.logout()}
-                  className="p-2 rounded-lg text-primary-200 hover:text-white hover:bg-white/10"
-                  title={t.signOut}
-                  aria-label={t.signOut}
-                >
+            <div className="flex items-center justify-between gap-2 p-2 rounded-lg bg-white/5 ring-1 ring-white/10">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="w-8 h-8 shrink-0 rounded-full bg-accent-500 text-slate-950 text-xs font-bold flex items-center justify-center">
+                  {(userName || '?').slice(0, 1).toUpperCase()}
+                </span>
+                <p className="text-xs font-semibold text-white truncate">{userName}</p>
+              </div>
+              <span className="flex">
+                <button type="button" onClick={onSwitch} className="p-2 rounded-lg text-primary-200 hover:text-white hover:bg-white/10" title={L('Mes espaces', 'My spaces')} aria-label={L('Mes espaces', 'My spaces')}>
+                  <ArrowLeftRight className="w-4 h-4" />
+                </button>
+                <button type="button" onClick={() => session.logout()} className="p-2 rounded-lg text-primary-200 hover:text-white hover:bg-white/10" title={t.signOut} aria-label={t.signOut}>
                   <LogOut className="w-4 h-4" />
                 </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => store.signInWithGoogle()}
-                className="w-full min-h-[42px] flex items-center justify-center gap-2 rounded-lg bg-accent-500 hover:bg-accent-400 px-3 text-xs font-bold text-slate-950 shadow-md shadow-black/20 transition"
-              >
-                <LogIn className="w-4 h-4" />
-                {t.signInGoogle}
-              </button>
-            )}
+              </span>
+            </div>
           </div>
         </aside>
 
@@ -441,12 +568,12 @@ export default function App() {
                   <Menu className="w-5 h-5" />
                 </button>
                 <div className="min-w-0">
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-accent-700 truncate">{currentTitle}</p>
+                  <p className="text-xs font-semibold uppercase tracking-wider text-accent-700 truncate">{currentTitle}</p>
                   <p className="text-sm sm:text-base font-bold text-slate-900 truncate font-display">{schoolName}</p>
                 </div>
               </div>
 
-              {portalMode === 'teacher' && hasClasses && (
+              {(role === 'director' || role === 'educator' || role === 'teacher') && dataset.classes.length > 0 && (
                 <div className="relative flex-1 max-w-md min-w-0 hidden sm:block">
                   <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
@@ -459,7 +586,7 @@ export default function App() {
                     onFocus={() => setGlobalSearchOpen(true)}
                     onBlur={() => setTimeout(() => setGlobalSearchOpen(false), 150)}
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter' && globalMatches[0]) openStudentAverages(globalMatches[0].id);
+                      if (e.key === 'Enter' && globalMatches[0]) openStudent(globalMatches[0].id);
                       if (e.key === 'Escape') setGlobalSearchOpen(false);
                     }}
                     placeholder={t.common.globalSearch}
@@ -483,7 +610,7 @@ export default function App() {
                               key={st.id}
                               type="button"
                               onMouseDown={(e) => e.preventDefault()}
-                              onClick={() => openStudentAverages(st.id)}
+                              onClick={() => openStudent(st.id)}
                               className="w-full text-left px-4 py-2.5 hover:bg-primary-50 flex items-center justify-between gap-3 transition-colors"
                             >
                               <span className="text-sm font-semibold text-slate-900 truncate">
@@ -491,7 +618,7 @@ export default function App() {
                               </span>
                               <span className="text-xs font-mono-num text-slate-500 whitespace-nowrap">
                                 {st.matricule} ·{' '}
-                                {store.dataset.classes.find((c) => c.id === st.classId)?.name ?? '—'}
+                                {dataset.classes.find((c) => c.id === st.classId)?.name ?? '—'}
                               </span>
                             </button>
                           ))
@@ -503,9 +630,9 @@ export default function App() {
               )}
 
               <div className="flex items-center gap-3 shrink-0">
-                {store.dataset.school.academicYear && (
+                {dataset.school.academicYear && (
                   <span className="hidden xl:inline-flex items-center rounded-full bg-primary-50 px-3 py-1 text-xs font-semibold text-primary-800 font-mono-num ring-1 ring-primary-100">
-                    {store.dataset.school.academicYear}
+                    {dataset.school.academicYear}
                   </span>
                 )}
                 <div className="inline-flex items-center p-1 bg-slate-100 rounded-full" role="group" aria-label="Langue">
@@ -549,192 +676,18 @@ export default function App() {
           <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1440px] w-full mx-auto">
             <AnimatePresence mode="wait">
               <motion.div
-                key={`${portalMode}-${showOnboarding ? 'onboarding' : activeTab}`}
+                key={activeTab}
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
                 transition={{ duration: 0.22, ease: 'easeOut' }}
               >
-            {showOnboarding ? (
-              <OnboardingView
-                lang={lang}
-                schoolConfigured={!!store.dataset.school.name.trim()}
-                hasStudents={store.dataset.students.length > 0}
-                onOpen={(tab) => setActiveTab(tab)}
-              />
-            ) : portalMode === 'parent' || activeTab === 'parent_portal' ? (
-              <ParentPortalView
-                dataset={store.dataset}
-                lang={lang}
-                userEmail={store.user?.email}
-                onUpsertFee={async (f) => {
-                  await store.upsertFee(f);
-                }}
-                onSendMessage={async (m) => {
-                  await store.addMessage(m);
-                }}
-                onToast={showToast}
-              />
-            ) : activeTab === 'dashboard' ? (
-              <DashboardView
-                dataset={store.dataset}
-                selectedClassId={effectiveClassId}
-                onSelectClass={setSelectedClassId}
-                selectedTerm={selectedTerm}
-                onSelectTerm={setSelectedTerm}
-                results={results}
-                stats={stats}
-                lang={lang}
-                onNavigateTab={(tab) => setActiveTab(tab)}
-              />
-            ) : activeTab === 'school' ? (
-              <SchoolSetupView
-                dataset={store.dataset}
-                selectedClassId={effectiveClassId}
-                onSelectClass={setSelectedClassId}
-                lang={lang}
-                onSaveSchool={async (s) => {
-                  await store.updateSchool(s);
-                }}
-                onUpsertClass={async (c) => {
-                  await store.upsertClass(c);
-                }}
-                onUpsertSubject={async (s) => {
-                  await store.upsertSubject(s);
-                }}
-                onDeleteSubject={async (id) => {
-                  await store.deleteSubject(id);
-                }}
-                onUpsertStudent={async (st) => {
-                  await store.upsertStudent(st);
-                }}
-                onDeleteStudent={async (id) => {
-                  await store.deleteStudent(id);
-                }}
-                onToast={showToast}
-              />
-            ) : activeTab === 'grades' ? (
-              <GradeEntryView
-                dataset={store.dataset}
-                selectedClassId={effectiveClassId}
-                onSelectClass={setSelectedClassId}
-                selectedTerm={selectedTerm}
-                onSelectTerm={setSelectedTerm}
-                results={results}
-                lang={lang}
-                onUpsertGrade={async (g) => {
-                  await store.upsertGrade(g);
-                }}
-              />
-            ) : activeTab === 'averages' ? (
-              <AveragesView
-                dataset={store.dataset}
-                lang={lang}
-                selectedStudentId={averagesStudentId}
-                onSelectStudent={setAveragesStudentId}
-                onOpenTab={(tab, classId) => {
-                  setSelectedClassId(classId);
-                  setActiveTab(tab);
-                }}
-              />
-            ) : activeTab === 'primary' ? (
-              <PrimarySchoolView
-                dataset={store.dataset}
-                lang={lang}
-                selectedClassId={effectiveClassId}
-                onSelectClass={setSelectedClassId}
-                selectedTerm={selectedTerm}
-                onSelectTerm={setSelectedTerm}
-                onUpsertClass={async (c) => {
-                  await store.upsertClass(c);
-                }}
-                onUpsertSubject={async (s) => {
-                  await store.upsertSubject(s);
-                }}
-                onDeleteSubject={async (id) => {
-                  await store.deleteSubject(id);
-                }}
-                onUpsertStudent={async (st) => {
-                  await store.upsertStudent(st);
-                }}
-                onUpsertGrade={async (g) => {
-                  await store.upsertGrade(g);
-                }}
-                onDeleteGrade={async (id) => {
-                  await store.deleteGrade(id);
-                }}
-                onToast={showToast}
-              />
-            ) : activeTab === 'bulletins' ? (
-              <ReportCardView
-                dataset={store.dataset}
-                selectedClassId={effectiveClassId}
-                onSelectClass={setSelectedClassId}
-                selectedTerm={selectedTerm}
-                onSelectTerm={setSelectedTerm}
-                results={results}
-                stats={stats}
-                lang={lang}
-                preferredStudentId={averagesStudentId}
-              />
-            ) : activeTab === 'roster' ? (
-              <ClassRosterView
-                dataset={store.dataset}
-                selectedClassId={effectiveClassId}
-                onSelectClass={setSelectedClassId}
-                selectedTerm={selectedTerm}
-                onSelectTerm={setSelectedTerm}
-                results={results}
-                stats={stats}
-                lang={lang}
-              />
-            ) : activeTab === 'attendance' ? (
-              <AttendanceAlertsView
-                dataset={store.dataset}
-                selectedClassId={effectiveClassId}
-                onSelectClass={setSelectedClassId}
-                lang={lang}
-                isOnline={isOnline}
-                onUpsertAttendance={async (a) => {
-                  await store.upsertAttendance(a);
-                }}
-                onAddNotification={async (n) => {
-                  await store.addNotificationLog(n);
-                }}
-                onToast={showToast}
-              />
-            ) : activeTab === 'fees' ? (
-              <FeesModuleView
-                dataset={store.dataset}
-                selectedClassId={effectiveClassId}
-                onSelectClass={setSelectedClassId}
-                lang={lang}
-                onUpsertFee={async (f) => {
-                  await store.upsertFee(f);
-                }}
-                onToast={showToast}
-              />
-            ) : (
-              <MessagingView
-                dataset={store.dataset}
-                selectedClassId={effectiveClassId}
-                lang={lang}
-                senderRole="teacher"
-                senderUid={store.user?.uid || store.dataset.school.ownerId}
-                senderName={
-                  store.dataset.classes.find((c) => c.id === effectiveClassId)?.teacherName ||
-                  store.dataset.school.directorName
-                }
-                onSendMessage={async (m) => {
-                  await store.addMessage(m);
-                }}
-              />
-            )}
+                <Suspense fallback={<p className="py-20 text-center text-sm text-slate-600">{L('Chargement…', 'Loading…')}</p>}>{renderPage()}</Suspense>
               </motion.div>
             </AnimatePresence>
           </main>
 
-          <footer className="no-print px-6 py-4 text-center text-[11px] text-slate-400">
+          <footer className="no-print px-6 py-4 text-center text-xs text-slate-600">
             <span className="ci-flag-dots mr-2" aria-hidden="true" />
             {t.appName} · {t.footer}
           </footer>
@@ -771,6 +724,6 @@ export default function App() {
         />
       </div>
       </MotionConfig>
-    </AppErrorBoundary>
+    </>
   );
 }

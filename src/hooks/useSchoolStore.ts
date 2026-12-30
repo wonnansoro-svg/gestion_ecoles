@@ -1,689 +1,462 @@
 import {
+  arrayRemove,
   collection,
-  collectionGroup,
   deleteDoc,
   doc,
   getDocs,
-  limit,
   onSnapshot,
   query,
+  QueryConstraint,
   serverTimestamp,
   setDoc,
-  updateDoc,
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import type { DocumentReference } from 'firebase/firestore';
-import { AppDataset, createInitialDataset, isDemoRecord, isDemoSchool, purgeDemoData } from '../data/defaultSeed';
-import { auth, db, googleProvider, handleFirestoreError, OperationType } from '../firebase';
+import type { User } from 'firebase/auth';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AppDataset, createInitialDataset, isDemoRecord, isDemoSchool } from '../data/defaultSeed';
+import { db } from '../firebase';
 import {
+  AccessCode,
   AttendanceRecord,
+  Evaluation,
+  Expense,
+  FeeAdjustment,
+  FeeType,
   Grade,
+  Member,
   NotificationLog,
-  PendingSyncOp,
+  Payment,
+  PublishedReport,
+  Role,
   School,
   SchoolClass,
   SchoolMessage,
+  StaffRole,
   Student,
   Subject,
-  TuitionFee,
+  Transfer,
+  TreasuryMovement,
+  Workspace,
 } from '../types';
+import { generateAccessCode, isStrongCode } from '../utils/roles';
+import type { YearPlan } from '../utils/yearChange';
 
-const STORAGE_DATA_KEY = 'edunote_dataset_v1';
-const STORAGE_QUEUE_KEY = 'edunote_pending_ops_v1';
-
-/** Stored in Firestore for required school fields left empty (the rules need non-empty strings). */
+/** Placeholder stored by the first versions for fields left empty. */
 const SCHOOL_PLACEHOLDER = '—';
+const LEGACY_QUEUE_KEY = 'edunote_pending_ops_v1';
 
-function loadLocalDataset(): AppDataset {
-  try {
-    const raw = localStorage.getItem(STORAGE_DATA_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as AppDataset;
-      if (parsed && parsed.school && Array.isArray(parsed.classes)) {
-        // Drop the demo dataset shipped by earlier versions.
-        return purgeDemoData(parsed).dataset;
-      }
-    }
-  } catch {
-    // ignore storage errors
-  }
-  return createInitialDataset();
-}
+type ListName = Exclude<keyof AppDataset, 'school'>;
+type Write = { path: string; data?: Record<string, unknown>; remove?: boolean; update?: boolean; replace?: boolean };
 
-function loadPendingQueue(): PendingSyncOp[] {
-  try {
-    const raw = localStorage.getItem(STORAGE_QUEUE_KEY);
-    if (raw) {
-      const ops = JSON.parse(raw) as PendingSyncOp[];
-      // Never push demo records to the cloud.
-      return ops.filter(
-        (op) =>
-          !isDemoRecord({
-            id: op.docId,
-            classId: op.payload?.classId as string | undefined,
-            studentId: op.payload?.studentId as string | undefined,
-          })
+/** Whole-school lists of each profile. Teachers get grades and students through their classes. */
+const LISTS: Record<Exclude<Role, 'parent'>, ListName[]> = {
+  director: ['classes', 'subjects', 'students', 'fees', 'messages', 'notifications', 'feeTypes', 'feeAdjustments', 'payments', 'expenses', 'treasury', 'transfers', 'reports', 'members'],
+  educator: ['classes', 'subjects', 'students', 'messages', 'notifications', 'transfers', 'reports'],
+  teacher: ['classes', 'subjects'],
+  accountant: ['classes', 'students', 'fees', 'feeTypes', 'feeAdjustments', 'payments', 'expenses', 'treasury', 'notifications'],
+};
+/** Read class by class, so that closed years are not downloaded again every day. */
+const CLASS_LISTS: ListName[] = ['grades', 'attendance'];
+const TEACHER_CLASS_LISTS: ListName[] = ['students', 'grades', 'attendance', 'evaluations'];
+/** Lists a parent reads one child at a time. */
+const CHILD_LISTS: ListName[] = ['reports', 'attendance', 'fees', 'feeAdjustments', 'payments', 'messages', 'notifications'];
+
+const chunk = <T,>(items: T[], size: number): T[][] =>
+  Array.from({ length: Math.ceil(items.length / size) }, (_, i) => items.slice(i * size, (i + 1) * size));
+
+export function useSchoolStore(workspace: Workspace, user: User, onWriteError: (message: string) => void) {
+  const { schoolId, role } = workspace;
+  const [school, setSchool] = useState<School | null>(null);
+  const [denied, setDenied] = useState(false);
+  const [member, setMember] = useState<Member | null>(null);
+  const [childIds, setChildIds] = useState<string[] | null>(null);
+  /** Listener key → items; several listeners can feed the same list. */
+  const [parts, setParts] = useState<Record<string, { list: ListName; items: { id: string }[] }>>({});
+  const [pending, setPending] = useState<Record<string, boolean>>({});
+  const errorRef = useRef(onWriteError);
+  errorRef.current = onWriteError;
+
+  /** Live listener. Local writes show at once, even offline: Firestore keeps and replays them. */
+  const listen = useCallback(
+    (key: string, list: ListName, path: string, constraints: QueryConstraint[] = []) => {
+      const unsub = onSnapshot(
+        query(collection(db, path), ...constraints),
+        { includeMetadataChanges: true },
+        (snap) => {
+          setPending((p) => (!!p[key] === snap.metadata.hasPendingWrites ? p : { ...p, [key]: snap.metadata.hasPendingWrites }));
+          setParts((prev) => {
+            if (prev[key] && snap.docChanges().length === 0) return prev;
+            const items = snap.docs.map((d) => ({ ...d.data(), id: d.id })).filter((i) => !isDemoRecord(i));
+            return { ...prev, [key]: { list, items } };
+          });
+        },
+        (err) => console.warn(`Lecture refusée : ${path}`, err.code)
       );
-    }
-  } catch {
-    // ignore
-  }
-  return [];
-}
+      return () => {
+        unsub();
+        setParts(({ [key]: _gone, ...rest }) => rest);
+        setPending(({ [key]: _gone, ...rest }) => rest);
+      };
+    },
+    []
+  );
 
-function sanitizeId(raw: string): string {
-  return raw.replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 120) || 'id-1';
-}
-
-/**
- * Writes a sub-collection document so that the security rules accept it:
- * - update first, without touching createdAt (rules require it to stay unchanged);
- * - create with createdAt only when the document does not exist yet.
- */
-async function writeSchoolDoc(
-  ref: DocumentReference,
-  payload: Record<string, unknown> | undefined,
-  ownerId: string,
-  schoolId: string
-) {
-  const data = { ...payload, ownerId, schoolId };
-  try {
-    await updateDoc(ref, { ...data, updatedAt: serverTimestamp() });
-  } catch (err) {
-    // A missing document can surface as not-found, or as permission-denied because the
-    // update rule reads the existing document. Either way, try a create; if the write was
-    // genuinely refused, the create is refused too and the error propagates (op stays queued).
-    const code = (err as { code?: string }).code;
-    if (code !== 'not-found' && code !== 'permission-denied') throw err;
-    await setDoc(ref, { ...data, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
-  }
-}
-
-export function useSchoolStore(isOnline: boolean) {
-  const [dataset, setDataset] = useState<AppDataset>(() => loadLocalDataset());
-  const [pendingOps, setPendingOps] = useState<PendingSyncOp[]>(() => loadPendingQueue());
-  const [user, setUser] = useState<User | null>(null);
-  const [authReady, setAuthReady] = useState(false);
-  const [syncing, setSyncing] = useState(false);
-  const [activeCloudSchoolId, setActiveCloudSchoolId] = useState<string | null>(null);
-  const seededForUserRef = useRef<string | null>(null);
-
-  // Persist dataset locally on every change (offline-first)
+  // School details and own rights
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_DATA_KEY, JSON.stringify(dataset));
-    } catch {
-      // ignore quota
-    }
-  }, [dataset]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_QUEUE_KEY, JSON.stringify(pendingOps));
-    } catch {
-      // ignore quota
-    }
-  }, [pendingOps]);
-
-  // Auth listener
-  useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (u) => {
-      setUser(u);
-      setAuthReady(true);
-    });
-    return unsub;
-  }, []);
-
-  const signInWithGoogle = useCallback(async () => {
-    await signInWithPopup(auth, googleProvider);
-  }, []);
-
-  const logout = useCallback(async () => {
-    await signOut(auth);
-    setActiveCloudSchoolId(null);
-    seededForUserRef.current = null;
-  }, []);
-
-  // Discover or initialize user's cloud school when signed in
-  useEffect(() => {
-    if (!authReady || !user || !isOnline) return;
-    let cancelled = false;
-
-    async function discoverSchool() {
-      if (!user) return;
-      try {
-        // Ensure user profile exists
-        const userRef = doc(db, 'users', user.uid);
-        await setDoc(
-          userRef,
-          {
-            uid: user.uid,
-            email: user.email || '',
-            displayName: user.displayName || user.email || 'Teacher',
-            role: 'teacher',
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          },
-          { merge: true }
-        );
-
-        const q = query(collection(db, 'schools'), where('ownerId', '==', user.uid), limit(1));
-        const snap = await getDocs(q);
-        if (cancelled) return;
-
-        if (!snap.empty) {
-          setActiveCloudSchoolId(snap.docs[0].id);
-        } else if (seededForUserRef.current !== user.uid) {
-          seededForUserRef.current = user.uid;
-          // Push initial local dataset to user's Firestore school in chunks
-          const schoolId = sanitizeId(`school-${user.uid.slice(0, 12)}`);
-          const local = loadLocalDataset();
-
-          const orPlaceholder = (v: string) => v.trim() || SCHOOL_PLACEHOLDER;
-          const schoolPayload = {
-            ownerId: user.uid,
-            name: orPlaceholder(local.school.name),
-            country: orPlaceholder(local.school.country),
-            region: orPlaceholder(local.school.region),
-            drren: orPlaceholder(local.school.drren),
-            ief: orPlaceholder(local.school.ief),
-            academicYear: local.school.academicYear.trim() || '2026-2027',
-            directorName: orPlaceholder(local.school.directorName),
-            phone: local.school.phone || '',
-            email: local.school.email || '',
-            currency: local.school.currency,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          };
-          await setDoc(doc(db, 'schools', schoolId), schoolPayload);
-
-          const batch = writeBatch(db);
-          local.classes.forEach((c) => {
-            batch.set(doc(db, 'schools', schoolId, 'classes', c.id), {
-              ownerId: user.uid,
-              schoolId,
-              name: c.name,
-              level: c.level,
-              teacherName: c.teacherName,
-              academicYear: c.academicYear,
-              ...(c.divisor !== undefined ? { divisor: c.divisor } : {}),
-              ...(c.passMark !== undefined ? { passMark: c.passMark } : {}),
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            });
-          });
-          local.subjects.forEach((s) => {
-            batch.set(doc(db, 'schools', schoolId, 'subjects', s.id), {
-              ownerId: user.uid,
-              schoolId,
-              classId: s.classId,
-              name: s.name,
-              coefficient: s.coefficient,
-              scale: s.scale,
-              teacherName: s.teacherName || '',
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            });
-          });
-          local.students.forEach((st) => {
-            batch.set(doc(db, 'schools', schoolId, 'students', st.id), {
-              ownerId: user.uid,
-              schoolId,
-              classId: st.classId,
-              matricule: st.matricule,
-              firstName: st.firstName,
-              lastName: st.lastName,
-              gender: st.gender,
-              dateOfBirth: st.dateOfBirth,
-              parentName: st.parentName,
-              parentPhone: st.parentPhone,
-              parentEmail: st.parentEmail,
-              parentAccessCode: st.parentAccessCode,
-              className: st.className || '',
-              teacherName: st.teacherName || '',
-              schoolName: local.school.name,
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            });
-          });
-          await batch.commit();
-
-          const batch2 = writeBatch(db);
-          local.grades.slice(0, 80).forEach((g) => {
-            batch2.set(doc(db, 'schools', schoolId, 'grades', g.id), {
-              ownerId: user.uid,
-              schoolId,
-              classId: g.classId,
-              studentId: g.studentId,
-              subjectId: g.subjectId,
-              parentEmail: g.parentEmail,
-              term: g.term,
-              score: g.score,
-              scale: g.scale,
-              remark: g.remark,
-              subjectName: g.subjectName || '',
-              coefficient: g.coefficient || 1,
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            });
-          });
-          local.attendance.forEach((a) => {
-            batch2.set(doc(db, 'schools', schoolId, 'attendance', a.id), {
-              ownerId: user.uid,
-              schoolId,
-              classId: a.classId,
-              studentId: a.studentId,
-              parentEmail: a.parentEmail,
-              date: a.date,
-              status: a.status,
-              reason: a.reason,
-              alertSentSms: a.alertSentSms,
-              alertSentEmail: a.alertSentEmail,
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            });
-          });
-          local.fees.forEach((f) => {
-            batch2.set(doc(db, 'schools', schoolId, 'fees', f.id), {
-              ownerId: user.uid,
-              schoolId,
-              classId: f.classId,
-              studentId: f.studentId,
-              parentEmail: f.parentEmail,
-              label: f.label,
-              amountDue: f.amountDue,
-              amountPaid: f.amountPaid,
-              currency: f.currency,
-              method: f.method,
-              status: f.status,
-              paidAt: f.paidAt,
-              receiptNumber: f.receiptNumber,
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            });
-          });
-          await batch2.commit();
-
-          setActiveCloudSchoolId(schoolId);
-        }
-      } catch (err) {
-        console.warn('Cloud school discovery deferred (offline or permissions):', err);
-      }
-    }
-
-    discoverSchool();
-    return () => {
-      cancelled = true;
-    };
-  }, [authReady, user, isOnline]);
-
-  // Live Firestore listeners when connected to a cloud school
-  useEffect(() => {
-    if (!authReady || !user || !activeCloudSchoolId) return;
-    const sid = activeCloudSchoolId;
-
-    const unsubs: (() => void)[] = [];
-
-    unsubs.push(
+    const unsubs = [
       onSnapshot(
-        doc(db, 'schools', sid),
+        doc(db, 'schools', schoolId),
         (snap) => {
-          if (snap.exists()) {
-            const d = snap.data() as Omit<School, 'id'>;
-            const school = { ...d, id: snap.id } as School;
-            // Show placeholders and the old demo school as empty fields to fill in.
-            const blankDemo = isDemoSchool(school);
-            const clean = (v: string | undefined) => (!v || v === SCHOOL_PLACEHOLDER || blankDemo ? '' : v);
-            setDataset((prev) => ({
-              ...prev,
-              school: {
-                ...school,
-                name: clean(school.name),
-                region: clean(school.region),
-                drren: clean(school.drren),
-                ief: clean(school.ief),
-                directorName: clean(school.directorName),
-                phone: blankDemo ? '' : school.phone,
-                email: blankDemo ? '' : school.email,
-              },
-            }));
-          }
-        },
-        (error) => handleFirestoreError(error, OperationType.GET, `schools/${sid}`)
-      )
-    );
-
-    const bindCollection = <T extends { id: string }>(
-      subName: keyof Omit<AppDataset, 'school'>,
-      limitCount = 200
-    ) => {
-      const path = `schools/${sid}/${subName}`;
-      const q = query(collection(db, path), where('ownerId', '==', user.uid), limit(limitCount));
-      const u = onSnapshot(
-        q,
-        (snap) => {
-          const all = snap.docs.map((d) => ({ ...(d.data() as Omit<T, 'id'>), id: d.id } as T));
-          // Delete demo records uploaded by earlier versions, and never show them.
-          const items = all.filter((item) => {
-            if (!isDemoRecord(item as { id: string; classId?: string; studentId?: string })) return true;
-            deleteDoc(doc(db, path, item.id)).catch(() => undefined);
-            return false;
+          if (!snap.exists()) return;
+          const s = { ...snap.data(), id: snap.id } as School;
+          const demo = isDemoSchool(s);
+          const clean = (v: string | undefined) => (!v || v === SCHOOL_PLACEHOLDER || demo ? '' : v);
+          setDenied(false);
+          setSchool({
+            ...s,
+            name: clean(s.name),
+            region: clean(s.region),
+            drren: clean(s.drren),
+            ief: clean(s.ief),
+            directorName: clean(s.directorName),
+            country: s.country === SCHOOL_PLACEHOLDER ? '' : s.country,
           });
-          if (items.length > 0 || !snap.metadata.fromCache) {
-            setDataset((prev) => ({ ...prev, [subName]: items }));
-          }
         },
-        (error) => handleFirestoreError(error, OperationType.LIST, path)
+        () => setDenied(true)
+      ),
+    ];
+    if (role === 'parent') {
+      unsubs.push(
+        onSnapshot(
+          doc(db, 'schools', schoolId, 'parentLinks', user.uid),
+          (snap) => setChildIds((snap.data()?.studentIds as string[]) ?? []),
+          () => setChildIds([])
+        )
       );
-      unsubs.push(u);
-    };
-
-    bindCollection<SchoolClass>('classes', 200);
-    bindCollection<Subject>('subjects', 2000);
-    bindCollection<Student>('students', 2000);
-    bindCollection<Grade>('grades', 20000);
-    bindCollection<AttendanceRecord>('attendance', 300);
-    bindCollection<TuitionFee>('fees', 300);
-    bindCollection<SchoolMessage>('messages', 200);
-    bindCollection<NotificationLog>('notifications', 100);
-
-    return () => {
-      unsubs.forEach((u) => u());
-    };
-  }, [authReady, user, activeCloudSchoolId]);
-
-  // Helper to commit or queue a Firestore operation
-  const commitOrQueue = useCallback(
-    async (op: Omit<PendingSyncOp, 'id' | 'createdAt'>) => {
-      if (!user || !activeCloudSchoolId || !isOnline) {
-        setPendingOps((prev) => [
-          ...prev,
-          {
-            ...op,
-            id: `op-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-            createdAt: new Date().toISOString(),
+    } else if (role !== 'director') {
+      unsubs.push(
+        onSnapshot(
+          doc(db, 'schools', schoolId, 'members', user.uid),
+          (snap) => {
+            setMember(snap.exists() ? ({ ...snap.data(), id: snap.id } as Member) : null);
+            setDenied(!snap.exists() || snap.data().status !== 'active');
           },
-        ]);
-        return false; // queued offline
-      }
+          () => setDenied(true)
+        )
+      );
+    }
+    return () => unsubs.forEach((u) => u());
+  }, [schoolId, role, user.uid]);
 
-      const sid = activeCloudSchoolId;
+  const ready = !!school && !denied;
+
+  useEffect(() => {
+    if (!ready || role === 'parent') return;
+    const unsubs = LISTS[role].map((list) => listen(list, list, `schools/${schoolId}/${list}`));
+    if (role === 'director') {
+      unsubs.push(listen('accessCodes', 'accessCodes', 'accessCodes', [where('schoolId', '==', schoolId), where('kind', '==', 'staff')]));
+    }
+    return () => unsubs.forEach((u) => u());
+  }, [ready, role, schoolId, listen]);
+
+  const allClasses = parts.classes?.items as SchoolClass[] | undefined;
+  const openClassKey = useMemo(
+    () => (role === 'director' || role === 'educator' ? (allClasses ?? []).filter((c) => !c.archived).map((c) => c.id).sort().join(',') : ''),
+    [role, allClasses]
+  );
+  useEffect(() => {
+    if (!ready || !openClassKey) return;
+    const unsubs = chunk(openClassKey.split(','), 30).flatMap((ids, i) =>
+      CLASS_LISTS.map((list) => listen(`${list}#${i}`, list, `schools/${schoolId}/${list}`, [where('classId', 'in', ids)]))
+    );
+    return () => unsubs.forEach((u) => u());
+  }, [ready, openClassKey, schoolId, listen]);
+
+  // Teacher: only the classes held or taught
+  const allSubjects = parts.subjects?.items as Subject[] | undefined;
+  const taughtKey = useMemo(() => {
+    if (role !== 'teacher' || !member || !allSubjects) return '';
+    const ids = new Set(member.classIds);
+    allSubjects.forEach((s) => member.subjectIds.includes(s.id) && ids.add(s.classId));
+    return [...ids].sort().join(',');
+  }, [role, member, allSubjects]);
+
+  useEffect(() => {
+    if (!ready || !taughtKey) return;
+    // "in" accepts 30 values at most.
+    const unsubs = chunk(taughtKey.split(','), 30).flatMap((ids, i) =>
+      TEACHER_CLASS_LISTS.map((list) => listen(`${list}#${i}`, list, `schools/${schoolId}/${list}`, [where('classId', 'in', ids)]))
+    );
+    return () => unsubs.forEach((u) => u());
+  }, [ready, taughtKey, schoolId, listen]);
+
+  const taughtStudents = role === 'teacher' ? Object.entries(parts).filter(([k]) => k.startsWith('students#')).flatMap(([, p]) => p.items.map((s) => s.id)).sort().join(',') : '';
+  useEffect(() => {
+    if (!taughtStudents) return;
+    const unsubs = chunk(taughtStudents.split(','), 30).map((ids, i) =>
+      listen(`messages#${i}`, 'messages', `schools/${schoolId}/messages`, [where('studentId', 'in', ids)])
+    );
+    return () => unsubs.forEach((u) => u());
+  }, [taughtStudents, schoolId, listen]);
+
+  // Parent: one set of listeners per child
+  const childKey = childIds?.join(',') ?? '';
+  useEffect(() => {
+    if (!ready || role !== 'parent' || !childKey) return;
+    const unsubs = childKey.split(',').flatMap((id) => [
+      onSnapshot(
+        doc(db, 'schools', schoolId, 'students', id),
+        (snap) => {
+          if (snap.exists()) setParts((p) => ({ ...p, [`students#${id}`]: { list: 'students', items: [{ ...snap.data(), id }] } }));
+        },
+        () => undefined
+      ),
+      ...CHILD_LISTS.map((list) => listen(`${list}#${id}`, list, `schools/${schoolId}/${list}`, [where('studentId', '==', id)])),
+    ]);
+    unsubs.push(listen('feeTypes', 'feeTypes', `schools/${schoolId}/feeTypes`));
+    return () => unsubs.forEach((u) => u());
+  }, [ready, role, childKey, schoolId, listen]);
+
+  const { dataset, archivedStudents, past } = useMemo(() => {
+    const data = createInitialDataset();
+    if (school) data.school = school;
+    const lists = data as unknown as Record<ListName, unknown[]>;
+    for (const { list, items } of Object.values(parts)) lists[list] = [...lists[list], ...items];
+    const archived = data.students.filter((s) => s.archived);
+    // Parents keep the file of a child who finished: report cards and receipts stay useful.
+    data.students = data.students.filter((s) => !s.archived || (role === 'parent' && !!s.history?.length));
+    const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, 'fr', { numeric: true });
+    data.classes.sort(byName);
+    const closed = new Set(data.classes.filter((c) => c.archived).map((c) => c.id));
+    const pastData = { classes: data.classes.filter((c) => c.archived), subjects: data.subjects.filter((s) => closed.has(s.classId)) };
+    data.classes = data.classes.filter((c) => !c.archived);
+    data.subjects = data.subjects.filter((s) => !closed.has(s.classId));
+    if (role === 'teacher') {
+      const mine = new Set(taughtKey.split(','));
+      data.classes = data.classes.filter((c) => mine.has(c.id));
+      data.subjects = data.subjects.filter((s) => mine.has(s.classId));
+    }
+    data.payments.sort((a, b) => b.createdAtIso.localeCompare(a.createdAtIso));
+    data.notifications.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    data.transfers.sort((a, b) => b.date.localeCompare(a.date));
+    return { dataset: data, archivedStudents: archived, past: pastData };
+  }, [parts, school, role, taughtKey]);
+
+  // ---------- Writes ----------
+  const commit = useCallback(
+    async (writes: Write[], atomic = false) => {
       try {
-        if (op.collection === 'schools') {
-          await setDoc(
-            doc(db, 'schools', sid),
-            { ...op.payload, ownerId: user.uid, updatedAt: serverTimestamp() },
-            { merge: true }
-          );
-        } else {
-          const ref = doc(db, 'schools', sid, op.collection, op.docId);
-          if (op.type === 'delete') {
-            await deleteDoc(ref);
-          } else {
-            await writeSchoolDoc(ref, op.payload, user.uid, sid);
+        for (const group of atomic ? [writes] : chunk(writes, 400)) {
+          const batch = writeBatch(db);
+          for (const w of group) {
+            const ref = doc(db, w.path);
+            if (w.remove) batch.delete(ref);
+            else if (w.update) batch.update(ref, { ...w.data, updatedAt: serverTimestamp() });
+            else if (w.replace) batch.set(ref, { ...w.data, updatedAt: serverTimestamp() });
+            else batch.set(ref, { ...w.data, updatedAt: serverTimestamp() }, { merge: true });
           }
+          const done = batch.commit();
+          // Offline, the promise only settles after reconnection: the local cache already has the write.
+          if (navigator.onLine) await done;
+          else done.catch((err) => reportError(err));
         }
         return true;
       } catch (err) {
-        console.warn('Queued after write failure:', err);
-        setPendingOps((prev) => [
-          ...prev,
-          {
-            ...op,
-            id: `op-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-            createdAt: new Date().toISOString(),
-          },
-        ]);
+        reportError(err);
         return false;
       }
-    },
-    [user, activeCloudSchoolId, isOnline]
-  );
-
-  // Flush pending offline queue when online & authenticated
-  const syncPendingNow = useCallback(async () => {
-    if (!user || !activeCloudSchoolId || !isOnline || pendingOps.length === 0) return 0;
-    setSyncing(true);
-    let syncedCount = 0;
-    const remaining: PendingSyncOp[] = [];
-    const sid = activeCloudSchoolId;
-
-    for (const op of pendingOps) {
-      try {
-        if (op.collection === 'schools') {
-          await setDoc(
-            doc(db, 'schools', sid),
-            { ...op.payload, ownerId: user.uid, updatedAt: serverTimestamp() },
-            { merge: true }
-          );
-        } else {
-          const ref = doc(db, 'schools', sid, op.collection, op.docId);
-          if (op.type === 'delete') {
-            await deleteDoc(ref);
-          } else {
-            await writeSchoolDoc(ref, op.payload, user.uid, sid);
-          }
-        }
-        syncedCount++;
-      } catch {
-        remaining.push(op);
+      function reportError(err: unknown) {
+        console.warn('Écriture refusée', err);
+        errorRef.current(
+          (err as { code?: string }).code === 'permission-denied'
+            ? 'Modification refusée : votre profil n’a pas ce droit, ou la période est clôturée.'
+            : 'Enregistrement impossible. Vérifiez la connexion et réessayez.'
+        );
       }
-    }
+    },
+    []
+  );
 
-    setPendingOps(remaining);
-    setSyncing(false);
-    return syncedCount;
-  }, [user, activeCloudSchoolId, isOnline, pendingOps]);
+  const ownerId = school?.ownerId ?? '';
+  const toWrite = useCallback(
+    <T extends { id: string }>(list: ListName, item: T): Write => {
+      const { id, ...data } = item;
+      return { path: `schools/${schoolId}/${list}/${id}`, data: { ...data, ownerId, schoolId } };
+    },
+    [schoolId, ownerId]
+  );
+  const save = useCallback((list: ListName, ...items: { id: string }[]) => commit(items.map((i) => toWrite(list, i))), [commit, toWrite]);
+  const remove = useCallback((list: ListName, id: string) => commit([{ path: `schools/${schoolId}/${list}/${id}`, remove: true }]), [commit, schoolId]);
 
+  const parentCodeWrite = useCallback(
+    (code: string, studentId: string): Write => ({
+      path: `accessCodes/${code}`,
+      data: { kind: 'parent', role: 'parent', studentId, schoolId, schoolName: school?.name ?? '', active: true },
+    }),
+    [schoolId, school?.name]
+  );
+
+  const actions = useMemo(
+    () => ({
+      updateSchool: async (next: School) => {
+        const { id: _id, ...data } = next;
+        return commit([{ path: `schools/${schoolId}`, data }]);
+      },
+      /** One single batch: the whole school changes year, or nothing does. */
+      changeYear: (plan: YearPlan) => {
+        const { id: _id, ...data } = plan.school;
+        return commit(
+          [
+            ...plan.closedClasses.map((c) => toWrite('classes', c)),
+            ...plan.classes.map((c) => toWrite('classes', c)),
+            ...plan.subjects.map((s) => toWrite('subjects', s)),
+            ...plan.students.map((s) => toWrite('students', s)),
+            ...plan.members.map((m) => ({ path: `schools/${schoolId}/members/${m.id}`, update: true, data: { classIds: m.classIds, subjectIds: m.subjectIds } })),
+            { path: `schools/${schoolId}`, data },
+          ],
+          true
+        );
+      },
+      /** Grades of a closed class, read on demand. */
+      loadPastGrades: async (classId: string): Promise<Grade[]> => {
+        const snap = await getDocs(query(collection(db, `schools/${schoolId}/grades`), where('classId', '==', classId)));
+        return snap.docs.map((d) => ({ ...(d.data() as Grade), id: d.id }));
+      },
+      saveClasses: (...c: SchoolClass[]) => save('classes', ...c),
+      deleteClass: (c: SchoolClass, subjectIds: string[]) =>
+        commit([
+          { path: `schools/${schoolId}/classes/${c.id}`, remove: true },
+          ...subjectIds.map((id) => ({ path: `schools/${schoolId}/subjects/${id}`, remove: true })),
+        ]),
+      createClass: (c: SchoolClass, subjects: Subject[]) =>
+        commit([toWrite('classes', c), ...subjects.map((s) => toWrite('subjects', s))]),
+      saveSubjects: (...s: Subject[]) => save('subjects', ...s),
+      deleteSubject: (id: string) => remove('subjects', id),
+      /** Creates or updates students; new ones get an online parent code in the same write. */
+      saveStudents: (...students: Student[]) =>
+        commit(
+          students.flatMap((s) => {
+            if (isStrongCode(s.parentAccessCode)) return [toWrite('students', s)];
+            const code = generateAccessCode('parent');
+            return [toWrite('students', { ...s, parentAccessCode: code }), parentCodeWrite(code, s.id)];
+          })
+        ),
+      /** The old code stops working and the parents linked to this student lose access. */
+      renewParentCode: async (student: Student) => {
+        const code = generateAccessCode('parent');
+        const writes: Write[] = [toWrite('students', { ...student, parentAccessCode: code }), parentCodeWrite(code, student.id)];
+        if (isStrongCode(student.parentAccessCode)) writes.push({ path: `accessCodes/${student.parentAccessCode}`, remove: true });
+        const links = await getDocs(query(collection(db, `schools/${schoolId}/parentLinks`), where('studentIds', 'array-contains', student.id)));
+        links.forEach((l) => writes.push({ path: l.ref.path, update: true, data: { studentIds: arrayRemove(student.id) } }));
+        return commit(writes);
+      },
+      saveGrades: (...g: Grade[]) => save('grades', ...g),
+      deleteGrade: (id: string) => remove('grades', id),
+      saveEvaluation: (e: Evaluation, grades: Grade[], removedGradeIds: string[]) =>
+        commit([
+          // Whole document: a merge would keep the scores that were erased.
+          { ...toWrite('evaluations', e), replace: true },
+          ...grades.map((g) => toWrite('grades', g)),
+          ...removedGradeIds.map((id) => ({ path: `schools/${schoolId}/grades/${id}`, remove: true })),
+        ]),
+      deleteEvaluation: (id: string, grades: Grade[], removedGradeIds: string[]) =>
+        commit([
+          { path: `schools/${schoolId}/evaluations/${id}`, remove: true },
+          ...grades.map((g) => toWrite('grades', g)),
+          ...removedGradeIds.map((gid) => ({ path: `schools/${schoolId}/grades/${gid}`, remove: true })),
+        ]),
+      saveAttendance: (...a: AttendanceRecord[]) => save('attendance', ...a),
+      publishReports: (reports: PublishedReport[]) => save('reports', ...reports),
+      unpublishReports: (ids: string[]) => commit(ids.map((id) => ({ path: `schools/${schoolId}/reports/${id}`, remove: true }))),
+      transferStudents: (students: Student[], grades: Grade[], transfers: Transfer[]) =>
+        commit([
+          ...students.map((s) => toWrite('students', s)),
+          ...grades.map((g) => ({
+            path: `schools/${schoolId}/grades/${g.id}`,
+            update: true,
+            data: { classId: g.classId, subjectId: g.subjectId, subjectName: g.subjectName ?? '', coefficient: g.coefficient ?? 1, details: g.details ?? [] },
+          })),
+          ...transfers.map((t) => toWrite('transfers', t)),
+        ]),
+      saveFeeTypes: (...f: FeeType[]) => save('feeTypes', ...f),
+      saveFeeAdjustment: (a: FeeAdjustment) => save('feeAdjustments', a),
+      deleteFeeAdjustment: (id: string) => remove('feeAdjustments', id),
+      addPayments: (...p: Payment[]) => save('payments', ...p),
+      cancelPayment: (id: string, cancelReason: string, cancelledByName: string) =>
+        commit([{ path: `schools/${schoolId}/payments/${id}`, update: true, data: { status: 'cancelled', cancelReason, cancelledByName } }]),
+      addExpense: (e: Expense) => save('expenses', e),
+      cancelExpense: (id: string, cancelReason: string, cancelledByName: string) =>
+        commit([{ path: `schools/${schoolId}/expenses/${id}`, update: true, data: { status: 'cancelled', cancelReason, cancelledByName } }]),
+      addTreasuryMovement: (m: TreasuryMovement) => save('treasury', m),
+      cancelTreasuryMovement: (id: string, cancelReason: string, cancelledByName: string) =>
+        commit([{ path: `schools/${schoolId}/treasury/${id}`, update: true, data: { status: 'cancelled', cancelReason, cancelledByName } }]),
+      addMessage: (m: SchoolMessage) => save('messages', m),
+      addNotifications: (...n: NotificationLog[]) => save('notifications', ...n),
+      updateMember: (id: string, data: Partial<Omit<Member, 'id'>>, related: { classes?: SchoolClass[]; subjects?: Subject[] } = {}) =>
+        commit([
+          { path: `schools/${schoolId}/members/${id}`, update: true, data },
+          ...(related.classes ?? []).map((c) => toWrite('classes', c)),
+          ...(related.subjects ?? []).map((s) => toWrite('subjects', s)),
+        ]),
+      /** Replaces the joining code of a profile: the old one stops working, members already in stay. */
+      renewStaffCode: (staffRole: StaffRole, oldCodes: AccessCode[]) =>
+        commit([
+          ...oldCodes.map((c) => ({ path: `accessCodes/${c.id}`, remove: true })),
+          {
+            path: `accessCodes/${generateAccessCode(staffRole)}`,
+            data: { kind: 'staff', role: staffRole, schoolId, schoolName: school?.name ?? '', active: true },
+          },
+        ]),
+      setCodeActive: (id: string, active: boolean) => commit([{ path: `accessCodes/${id}`, update: true, data: { active } }]),
+    }),
+    [commit, save, remove, toWrite, parentCodeWrite, schoolId, school?.name]
+  );
+
+  // Writes left in the queue of the first versions: sent once from the owner's space.
+  const replayed = useRef(false);
   useEffect(() => {
-    if (isOnline && user && activeCloudSchoolId && pendingOps.length > 0) {
-      syncPendingNow();
-    }
-  }, [isOnline, user, activeCloudSchoolId, pendingOps.length, syncPendingNow]);
-
-  // Parent cloud fetch by verified email (collectionGroup)
-  const fetchParentCloudStudents = useCallback(async () => {
-    if (!user?.email || !isOnline) return [];
-    try {
-      const q = query(
-        collectionGroup(db, 'students'),
-        where('parentEmail', '==', user.email),
-        limit(20)
-      );
-      const snap = await getDocs(q);
-      return snap.docs.map((d) => ({ ...(d.data() as Omit<Student, 'id'>), id: d.id }));
-    } catch {
-      return [];
-    }
-  }, [user, isOnline]);
-
-  // Domain Mutations
-  const updateSchool = useCallback(
-    async (school: School) => {
-      setDataset((prev) => ({ ...prev, school }));
-      const { id: _id, ...rest } = school;
-      const fill = (v: string) => v.trim() || SCHOOL_PLACEHOLDER;
-      const payload = {
-        ...rest,
-        name: fill(rest.name),
-        country: fill(rest.country),
-        region: fill(rest.region),
-        drren: fill(rest.drren),
-        ief: fill(rest.ief),
-        directorName: fill(rest.directorName),
-      };
-      return commitOrQueue({ collection: 'schools', docId: school.id, type: 'set', payload });
-    },
-    [commitOrQueue]
-  );
-
-  const upsertClass = useCallback(
-    async (cls: SchoolClass) => {
-      setDataset((prev) => ({
-        ...prev,
-        classes: prev.classes.some((c) => c.id === cls.id)
-          ? prev.classes.map((c) => (c.id === cls.id ? cls : c))
-          : [...prev.classes, cls],
-      }));
-      const { id: _id, ...payload } = cls;
-      return commitOrQueue({ collection: 'classes', docId: cls.id, type: 'set', payload });
-    },
-    [commitOrQueue]
-  );
-
-  const upsertSubject = useCallback(
-    async (subj: Subject) => {
-      setDataset((prev) => ({
-        ...prev,
-        subjects: prev.subjects.some((s) => s.id === subj.id)
-          ? prev.subjects.map((s) => (s.id === subj.id ? subj : s))
-          : [...prev.subjects, subj],
-      }));
-      const { id: _id, ...payload } = subj;
-      return commitOrQueue({ collection: 'subjects', docId: subj.id, type: 'set', payload });
-    },
-    [commitOrQueue]
-  );
-
-  const deleteSubject = useCallback(
-    async (subjectId: string) => {
-      setDataset((prev) => ({
-        ...prev,
-        subjects: prev.subjects.filter((s) => s.id !== subjectId),
-      }));
-      return commitOrQueue({ collection: 'subjects', docId: subjectId, type: 'delete' });
-    },
-    [commitOrQueue]
-  );
-
-  const upsertStudent = useCallback(
-    async (student: Student) => {
-      setDataset((prev) => ({
-        ...prev,
-        students: prev.students.some((s) => s.id === student.id)
-          ? prev.students.map((s) => (s.id === student.id ? student : s))
-          : [...prev.students, student],
-      }));
-      const { id: _id, ...payload } = student;
-      return commitOrQueue({ collection: 'students', docId: student.id, type: 'set', payload });
-    },
-    [commitOrQueue]
-  );
-
-  const deleteStudent = useCallback(
-    async (studentId: string) => {
-      setDataset((prev) => ({
-        ...prev,
-        students: prev.students.filter((s) => s.id !== studentId),
-        grades: prev.grades.filter((g) => g.studentId !== studentId),
-      }));
-      return commitOrQueue({ collection: 'students', docId: studentId, type: 'delete' });
-    },
-    [commitOrQueue]
-  );
-
-  const upsertGrade = useCallback(
-    async (grade: Grade) => {
-      setDataset((prev) => ({
-        ...prev,
-        grades: prev.grades.some((g) => g.id === grade.id)
-          ? prev.grades.map((g) => (g.id === grade.id ? grade : g))
-          : [...prev.grades, grade],
-      }));
-      const { id: _id, ...payload } = grade;
-      return commitOrQueue({ collection: 'grades', docId: grade.id, type: 'set', payload });
-    },
-    [commitOrQueue]
-  );
-
-  const deleteGrade = useCallback(
-    async (gradeId: string) => {
-      setDataset((prev) => ({
-        ...prev,
-        grades: prev.grades.filter((g) => g.id !== gradeId),
-      }));
-      return commitOrQueue({ collection: 'grades', docId: gradeId, type: 'delete' });
-    },
-    [commitOrQueue]
-  );
-
-  const upsertAttendance = useCallback(
-    async (record: AttendanceRecord) => {
-      setDataset((prev) => ({
-        ...prev,
-        attendance: prev.attendance.some((a) => a.id === record.id)
-          ? prev.attendance.map((a) => (a.id === record.id ? record : a))
-          : [record, ...prev.attendance],
-      }));
-      const { id: _id, ...payload } = record;
-      return commitOrQueue({ collection: 'attendance', docId: record.id, type: 'set', payload });
-    },
-    [commitOrQueue]
-  );
-
-  const upsertFee = useCallback(
-    async (fee: TuitionFee) => {
-      setDataset((prev) => ({
-        ...prev,
-        fees: prev.fees.some((f) => f.id === fee.id)
-          ? prev.fees.map((f) => (f.id === fee.id ? fee : f))
-          : [fee, ...prev.fees],
-      }));
-      const { id: _id, ...payload } = fee;
-      return commitOrQueue({ collection: 'fees', docId: fee.id, type: 'set', payload });
-    },
-    [commitOrQueue]
-  );
-
-  const addMessage = useCallback(
-    async (msg: SchoolMessage) => {
-      setDataset((prev) => ({
-        ...prev,
-        messages: [...prev.messages, msg],
-      }));
-      const { id: _id, ...payload } = msg;
-      return commitOrQueue({ collection: 'messages', docId: msg.id, type: 'set', payload });
-    },
-    [commitOrQueue]
-  );
-
-  const addNotificationLog = useCallback(
-    async (log: NotificationLog) => {
-      setDataset((prev) => ({
-        ...prev,
-        notifications: [log, ...prev.notifications],
-      }));
-      const { id: _id, ...payload } = log;
-      return commitOrQueue({ collection: 'notifications', docId: log.id, type: 'set', payload });
-    },
-    [commitOrQueue]
-  );
+    if (!ready || role !== 'director' || !navigator.onLine) return;
+    const raw = localStorage.getItem(LEGACY_QUEUE_KEY);
+    if (!raw || replayed.current) return;
+    replayed.current = true;
+    (async () => {
+      let ops: { collection: string; docId: string; type: string; payload?: Record<string, unknown> }[] = [];
+      try {
+        ops = JSON.parse(raw);
+      } catch {
+        return;
+      }
+      const failed: typeof ops = [];
+      for (const op of ops) {
+        if (op.collection === 'schools' || isDemoRecord({ id: op.docId })) continue;
+        const ref = doc(db, 'schools', schoolId, op.collection, op.docId);
+        try {
+          if (op.type === 'delete') await deleteDoc(ref);
+          else await setDoc(ref, { ...op.payload, ownerId, schoolId, imported: true, updatedAt: serverTimestamp() }, { merge: true });
+        } catch {
+          failed.push(op);
+        }
+      }
+      localStorage.removeItem(LEGACY_QUEUE_KEY);
+      if (failed.length > 0) localStorage.setItem(`${LEGACY_QUEUE_KEY}_failed`, JSON.stringify(failed));
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, role, schoolId]);
 
   return {
     dataset,
-    user,
-    authReady,
-    activeCloudSchoolId,
-    pendingOps,
-    syncing,
-    signInWithGoogle,
-    logout,
-    syncPendingNow,
-    fetchParentCloudStudents,
-    updateSchool,
-    upsertClass,
-    upsertSubject,
-    deleteSubject,
-    upsertStudent,
-    deleteStudent,
-    upsertGrade,
-    deleteGrade,
-    upsertAttendance,
-    upsertFee,
-    addMessage,
-    addNotificationLog,
+    archivedStudents,
+    /** Classes and subjects of closed years. */
+    past,
+    member,
+    childIds,
+    ready,
+    denied,
+    /** Lists still waiting for the server. */
+    hasPendingWrites: Object.values(pending).some(Boolean),
+    ...actions,
   };
 }
+
+export type SchoolStore = ReturnType<typeof useSchoolStore>;

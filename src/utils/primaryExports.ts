@@ -10,6 +10,7 @@ import {
   PrimaryStats,
 } from './primary';
 import { getPdfLogos } from './officialLogos';
+import './pdfText';
 
 // Standard PDF fonts only cover WinAnsi: replace typographic apostrophes.
 const pdfText = (s: string) => s.replace(/[’‘]/g, "'");

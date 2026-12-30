@@ -69,7 +69,7 @@ export const ProgressionChart: React.FC<ProgressionChartProps> = ({
                 x={padLeft - 8}
                 y={y + 4}
                 textAnchor="end"
-                className="fill-slate-500 text-[11px] font-mono-num"
+                className="fill-slate-500 text-xs font-mono-num"
               >
                 {tick}
               </text>
@@ -83,7 +83,7 @@ export const ProgressionChart: React.FC<ProgressionChartProps> = ({
             x={xFor(idx)}
             y={height - 10}
             textAnchor="middle"
-            className="fill-slate-600 text-[11px] font-medium"
+            className="fill-slate-600 text-xs font-medium"
           >
             {label}
           </text>
@@ -119,7 +119,7 @@ export const ProgressionChart: React.FC<ProgressionChartProps> = ({
                 x={xFor(i)}
                 y={yFor(v) + 15}
                 textAnchor="middle"
-                className="fill-primary-700 text-[10px] font-mono-num font-semibold"
+                className="fill-primary-700 text-[11px] font-mono-num font-semibold"
               >
                 {v.toFixed(1)}
               </text>
@@ -135,7 +135,7 @@ export const ProgressionChart: React.FC<ProgressionChartProps> = ({
                 x={xFor(i)}
                 y={yFor(v) - 10}
                 textAnchor="middle"
-                className="fill-primary-700 text-[11px] font-mono-num font-bold"
+                className="fill-primary-700 text-xs font-mono-num font-bold"
               >
                 {v.toFixed(2)}
               </text>

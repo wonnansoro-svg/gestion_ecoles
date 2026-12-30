@@ -3,9 +3,10 @@ import React, { useState } from 'react';
 import { AppDataset } from '../data/defaultSeed';
 import { getTranslations } from '../i18n';
 import { ClassStatistics, Language, StudentTermResult, Term } from '../types';
-import { formatRank } from '../utils/calculations';
+import { formatRank, termLabel, termShort, termsOf } from '../utils/calculations';
 import { exportClassRosterExcel, exportClassRosterPDF, joinParts } from '../utils/exports';
 import { studentMatchesQuery } from '../utils/studentSearch';
+import { TermTabs } from './ui';
 import { StudentSearchInput } from './StudentSearchInput';
 import { OfficialLetterhead } from './OfficialLetterhead';
 
@@ -61,22 +62,7 @@ export const ClassRosterView: React.FC<ClassRosterViewProps> = ({
             ))}
           </select>
 
-          <div className="inline-flex items-center p-1 bg-slate-100 rounded-lg">
-            {([1, 2, 3] as Term[]).map((term) => (
-              <button
-                key={term}
-                type="button"
-                onClick={() => onSelectTerm(term)}
-                className={`min-h-[36px] px-3 py-1.5 text-xs font-semibold rounded-md transition whitespace-nowrap shrink-0 ${
-                  selectedTerm === term
-                    ? 'bg-white text-slate-900 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                T{term}
-              </button>
-            ))}
-          </div>
+          <TermTabs school={dataset.school} value={selectedTerm} onChange={onSelectTerm} lang={lang} />
 
           <button
             type="button"
@@ -137,7 +123,7 @@ export const ClassRosterView: React.FC<ClassRosterViewProps> = ({
               {t.school.teacherName}: <span className="font-semibold">{schoolClass?.teacherName}</span>
             </p>
             <p className="text-xs text-slate-500 font-mono-num">
-              {school.academicYear} · {lang === 'fr' ? `Trimestre ${selectedTerm}` : `Term ${selectedTerm}`}
+              {school.academicYear} · {termLabel(school, selectedTerm, lang)}
             </p>
           </div>
         </div>
@@ -182,9 +168,9 @@ export const ClassRosterView: React.FC<ClassRosterViewProps> = ({
                 <th className="py-2.5 px-3">{t.school.matricule}</th>
                 <th className="py-2.5 px-3">{t.grades.student}</th>
                 <th className="py-2.5 px-2 text-center">{t.school.gender}</th>
-                <th className="py-2.5 px-3 text-right">{t.roster.t1}</th>
-                <th className="py-2.5 px-3 text-right">{t.roster.t2}</th>
-                <th className="py-2.5 px-3 text-right">{t.roster.t3}</th>
+                {termsOf(school).map((n) => (
+                  <th key={n} className="py-2.5 px-3 text-right">Moy. {termShort(school, n)}</th>
+                ))}
                 <th className="py-2.5 px-3 text-right">{t.roster.annualAvg}</th>
                 <th className="py-2.5 px-3">{t.grades.appreciation}</th>
               </tr>

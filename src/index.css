@@ -1,4 +1,12 @@
 @import "tailwindcss";
+/* Fonts ship with the application: same text offline, and no request to an outside service. */
+@import "@fontsource-variable/inter/opsz.css";
+@import "@fontsource-variable/inter/opsz-italic.css";
+@import "@fontsource-variable/plus-jakarta-sans/index.css";
+@import "@fontsource/ibm-plex-mono/latin-400.css";
+@import "@fontsource/ibm-plex-mono/latin-500.css";
+@import "@fontsource/ibm-plex-mono/latin-600.css";
+@import "@fontsource/ibm-plex-mono/latin-ext-400.css";
 
 /*
  * EduNote Pro design tokens — colours of the Côte d'Ivoire flag.
@@ -31,9 +39,11 @@
   --color-accent-950: #3d1f00;
 
   --color-canvas: #f6f7f4;
+  /* Secondary text: darker than the default, to stay above 4.5:1 on grey backgrounds. */
+  --color-slate-500: #586880;
 
-  --font-sans: 'DM Sans', system-ui, -apple-system, sans-serif;
-  --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --font-sans: 'Inter Variable', system-ui, -apple-system, sans-serif;
+  --font-display: 'Plus Jakarta Sans Variable', system-ui, -apple-system, sans-serif;
 
   --animate-fade-in-up: fade-in-up 0.35s ease-out both;
 
@@ -105,7 +115,8 @@
 @layer components {
   /* Surfaces */
   .card {
-    @apply bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_2px_rgba(16,24,20,0.04),0_4px_16px_-8px_rgba(16,24,20,0.08)];
+    /* min-w-0: in a grid, a wide table scrolls inside its card instead of widening the page. */
+    @apply min-w-0 bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_2px_rgba(16,24,20,0.04),0_4px_16px_-8px_rgba(16,24,20,0.08)];
   }
 
   .card-hover {

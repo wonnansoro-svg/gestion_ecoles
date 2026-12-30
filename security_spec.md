@@ -1,5 +1,7 @@
 # Security Specification — EduNote Pro
 
+> **Version 2 (accès par profil).** Les points 1, 2 et 6 de la section 1 décrivent l'ancien modèle (un seul propriétaire, parents reconnus par e-mail). Le modèle actuel est défini dans `firestore.rules`, résumé dans `README.md` et vérifié par `tests/rules/`.
+
 ## 1. Data Invariants
 1. **Master Gate & Ownership**: Every `/schools/{schoolId}` document is owned by `ownerId == request.auth.uid`. Subcollections (`classes`, `subjects`, `students`, `grades`, `attendance`, `fees`, `messages`, `notifications`) enforce parent school ownership via `get(/databases/$(database)/documents/schools/$(schoolId)).data.ownerId == request.auth.uid` on writes, and validate `schoolId` matches the path parameter.
 2. **PII Isolation & Parent Portal**: Parents (`request.auth.token.email_verified == true`) can ONLY read (`get` and `list`) `students`, `grades`, `attendance`, `fees`, `messages`, and `notifications` where `resource.data.parentEmail == request.auth.token.email`. Blanket reads are strictly forbidden.

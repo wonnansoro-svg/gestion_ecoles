@@ -1,32 +1,23 @@
-import { Download, FileSpreadsheet, Plus, Printer, Save, Trash2 } from 'lucide-react';
+import { Download, FileSpreadsheet, Printer, Save } from 'lucide-react';
 import { OFFICIAL_LOGO_URLS } from '../utils/officialLogos';
 import React, { useEffect, useMemo, useState } from 'react';
 import { AppDataset } from '../data/defaultSeed';
 import { getTranslations } from '../i18n';
-import { Gender, Grade, Language, SchoolClass, Student, Subject, Term } from '../types';
+import { termShort, termsOf } from '../utils/calculations';
+import { Grade, Language, SchoolClass, Subject, Term } from '../types';
 import {
   computePrimaryResults,
-  DEFAULT_PRIMARY_SUBJECTS,
   DEFAULT_PASS_MARK,
   defaultDivisor,
   formatPrimaryNumber,
   formatPrimaryRank,
   isPrimaryClass,
-  PRIMARY_COURSES,
-  PRIMARY_LEVEL,
-  primaryCourseOf,
-  primaryScaleFor,
   primarySubjectScale,
   PrimaryRow,
   usePrimarySheetSettings,
 } from '../utils/primary';
 import { exportPrimaryRosterExcel, exportPrimaryRosterPDF } from '../utils/primaryExports';
-import {
-  generateUniqueMatricule,
-  isMatriculeTaken,
-  studentMatchesQuery,
-  validateBirthDate,
-} from '../utils/studentSearch';
+import { studentMatchesQuery } from '../utils/studentSearch';
 import { StudentSearchInput } from './StudentSearchInput';
 
 type PrimaryTab = 'entry' | 'roster' | 'setup';
@@ -40,11 +31,13 @@ interface PrimarySchoolViewProps {
   onSelectTerm: (term: Term) => void;
   onUpsertClass: (c: SchoolClass) => Promise<void>;
   onUpsertSubject: (s: Subject) => Promise<void>;
-  onDeleteSubject: (id: string) => Promise<void>;
-  onUpsertStudent: (st: Student) => Promise<void>;
   onUpsertGrade: (g: Grade) => Promise<void>;
   onDeleteGrade: (id: string) => Promise<void>;
   onToast: (msg: string) => void;
+  /** Teacher of the class, term still open. */
+  canGrade: boolean;
+  /** Head of school: divisor and pass mark. */
+  canConfigure: boolean;
 }
 
 const inputCls = 'min-h-[44px] rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm';
@@ -66,11 +59,11 @@ export const PrimarySchoolView: React.FC<PrimarySchoolViewProps> = ({
   onSelectTerm,
   onUpsertClass,
   onUpsertSubject,
-  onDeleteSubject,
-  onUpsertStudent,
   onUpsertGrade,
   onDeleteGrade,
   onToast,
+  canGrade,
+  canConfigure,
 }) => {
   const t = getTranslations(lang);
   const p = t.primary;
@@ -111,7 +104,7 @@ export const PrimarySchoolView: React.FC<PrimarySchoolViewProps> = ({
       const { [schoolClass.id]: _moved, ...divisors } = settings.divisors;
       setSettings({ ...settings, divisors });
     }
-    if (Object.keys(patch).length > 0) onUpsertClass({ ...schoolClass, ...patch });
+    if (canConfigure && Object.keys(patch).length > 0) onUpsertClass({ ...schoolClass, ...patch });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [schoolClass?.id]);
 
@@ -189,7 +182,7 @@ export const PrimarySchoolView: React.FC<PrimarySchoolViewProps> = ({
     }
     if (existing && existing.score === parsed && existing.scale === scale) return;
     // Keep the subject's stored scale in step with the course rule (e.g. an older CE1 class saved /20).
-    if (subject.scale !== scale) await onUpsertSubject({ ...subject, scale });
+    if (canConfigure && subject.scale !== scale) await onUpsertSubject({ ...subject, scale });
     await onUpsertGrade({
       id: existing?.id || `grd-${row.student.id}-${subject.id}-t${selectedTerm}`,
       ownerId: dataset.school.ownerId,
@@ -216,141 +209,6 @@ export const PrimarySchoolView: React.FC<PrimarySchoolViewProps> = ({
     );
     if (next) next.focus();
     else (e.target as HTMLInputElement).blur();
-  };
-
-  // ---------- Setup: class creation ----------
-  const [newCourse, setNewCourse] = useState<string>('CP1');
-  const [newClassName, setNewClassName] = useState('');
-  const [newTeacher, setNewTeacher] = useState('');
-
-  const handleCreateClass = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newTeacher.trim()) return;
-    const id = `cls-${Date.now()}`;
-    await onUpsertClass({
-      id,
-      ownerId: dataset.school.ownerId,
-      schoolId: dataset.school.id,
-      name: newClassName.trim() || newCourse,
-      level: PRIMARY_LEVEL,
-      teacherName: newTeacher.trim(),
-      academicYear: dataset.school.academicYear,
-    });
-    for (const [i, name] of DEFAULT_PRIMARY_SUBJECTS.entries()) {
-      await onUpsertSubject({
-        id: `sub-${Date.now()}-${i}`,
-        ownerId: dataset.school.ownerId,
-        schoolId: dataset.school.id,
-        classId: id,
-        name,
-        coefficient: 1,
-        scale: primaryScaleFor(newCourse, name),
-        teacherName: newTeacher.trim(),
-      });
-    }
-    onSelectClass(id);
-    setNewClassName('');
-    setNewTeacher('');
-    onToast(t.common.savedToast);
-  };
-
-  // ---------- Setup: subjects ----------
-  const [newSubject, setNewSubject] = useState('');
-  const [subjectNames, setSubjectNames] = useState<Record<string, string>>({});
-
-  const handleAddSubject = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newSubject.trim() || !schoolClass) return;
-    const name = newSubject.trim().toUpperCase();
-    await onUpsertSubject({
-      id: `sub-${Date.now()}`,
-      ownerId: dataset.school.ownerId,
-      schoolId: dataset.school.id,
-      classId,
-      name,
-      coefficient: 1,
-      scale: primaryScaleFor(primaryCourseOf(schoolClass.name), name),
-      teacherName: schoolClass.teacherName,
-    });
-    setNewSubject('');
-  };
-
-  const [subjectCoeffs, setSubjectCoeffs] = useState<Record<string, string>>({});
-
-  const commitSubjectCoeff = async (subj: Subject) => {
-    const raw = subjectCoeffs[subj.id];
-    setSubjectCoeffs(({ [subj.id]: _x, ...rest }) => rest);
-    if (raw === undefined) return;
-    const parsed = parseScore(raw);
-    // The database accepts coefficients from 0.5 to 20.
-    if (parsed === undefined || parsed === null || parsed < 0.5 || parsed > 20) {
-      onToast(p.invalidCoeff);
-      return;
-    }
-    if (parsed !== subj.coefficient) await onUpsertSubject({ ...subj, coefficient: parsed });
-  };
-
-  const commitSubjectName = async (subj: Subject) => {
-    const name = subjectNames[subj.id]?.trim();
-    setSubjectNames(({ [subj.id]: _x, ...rest }) => rest);
-    if (name && name !== subj.name) {
-      await onUpsertSubject({ ...subj, name, scale: primarySubjectScale(schoolClass, { ...subj, name }) });
-    }
-  };
-
-  // ---------- Setup: enrollment ----------
-  const [stuLast, setStuLast] = useState('');
-  const [stuFirst, setStuFirst] = useState('');
-  const [stuGender, setStuGender] = useState<Gender>('F');
-  const [stuDob, setStuDob] = useState('');
-  const [stuMatricule, setStuMatricule] = useState('');
-  const [stuError, setStuError] = useState('');
-  const todayIso = new Date().toISOString().slice(0, 10);
-
-  const handleEnroll = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!schoolClass || !stuLast.trim() || !stuFirst.trim()) return;
-    const dobError = validateBirthDate(stuDob);
-    if (dobError) {
-      setStuError(dobError === 'required' ? t.school.dobRequired : t.school.dobInvalid);
-      return;
-    }
-    if (stuMatricule.trim() && isMatriculeTaken(dataset.students, stuMatricule)) {
-      setStuError(t.school.matriculeExists);
-      return;
-    }
-    const classCount = dataset.students.filter((s) => s.classId === classId).length;
-    const matricule =
-      stuMatricule.trim() ||
-      generateUniqueMatricule(
-        dataset.students,
-        `${dataset.school.academicYear.slice(0, 4)}-${schoolClass.name.replace(/\s+/g, '')}`,
-        classCount + 1
-      );
-    await onUpsertStudent({
-      id: `stu-${Date.now()}`,
-      ownerId: dataset.school.ownerId,
-      schoolId: dataset.school.id,
-      classId,
-      matricule,
-      firstName: stuFirst.trim(),
-      lastName: stuLast.trim(),
-      gender: stuGender,
-      dateOfBirth: stuDob,
-      parentName: 'Parent',
-      parentPhone: '',
-      parentEmail: '',
-      parentAccessCode: `PAR-${Math.floor(1000 + Math.random() * 9000)}`,
-      className: schoolClass.name,
-      teacherName: schoolClass.teacherName,
-      schoolName: dataset.school.name,
-    });
-    setStuLast('');
-    setStuFirst('');
-    setStuDob('');
-    setStuMatricule('');
-    setStuError('');
-    onToast(t.common.savedToast);
   };
 
   const exportInput = schoolClass
@@ -397,7 +255,7 @@ export const PrimarySchoolView: React.FC<PrimarySchoolViewProps> = ({
                 ))}
               </select>
               <div className="inline-flex items-center p-1 bg-slate-100 rounded-lg">
-                {([1, 2, 3] as Term[]).map((term) => (
+                {termsOf(dataset.school).map((term) => (
                   <button
                     key={term}
                     type="button"
@@ -406,7 +264,7 @@ export const PrimarySchoolView: React.FC<PrimarySchoolViewProps> = ({
                       selectedTerm === term ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
                     }`}
                   >
-                    T{term}
+                    {termShort(dataset.school, term)}
                   </button>
                 ))}
               </div>
@@ -415,13 +273,14 @@ export const PrimarySchoolView: React.FC<PrimarySchoolViewProps> = ({
                 <input
                   type="text"
                   inputMode="decimal"
+                  disabled={!canConfigure}
                   value={divisorDraft ?? formatPrimaryNumber(divisor)}
                   onChange={(e) => setDivisorDraft(e.target.value)}
                   onBlur={commitDivisor}
                   onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
                   onFocus={(e) => e.target.select()}
                   aria-label={p.divisor}
-                  className="w-16 min-h-[34px] rounded-md border border-primary-300 bg-white px-1 text-center font-mono-num text-sm text-slate-900"
+                  className="w-16 min-h-[34px] rounded-md border border-primary-300 bg-white px-1 text-center font-mono-num text-sm text-slate-900 disabled:bg-slate-100 disabled:text-slate-600"
                 />
               </label>
               <label className="inline-flex items-center gap-2 rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-700">
@@ -429,13 +288,14 @@ export const PrimarySchoolView: React.FC<PrimarySchoolViewProps> = ({
                 <input
                   type="text"
                   inputMode="decimal"
+                  disabled={!canConfigure}
                   value={passMarkDraft ?? formatPrimaryNumber(passMark)}
                   onChange={(e) => setPassMarkDraft(e.target.value)}
                   onBlur={commitPassMark}
                   onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
                   onFocus={(e) => e.target.select()}
                   aria-label={p.passMark}
-                  className="w-14 min-h-[34px] rounded-md border border-slate-300 bg-white px-1 text-center font-mono-num text-sm text-slate-900"
+                  className="w-14 min-h-[34px] rounded-md border border-slate-300 bg-white px-1 text-center font-mono-num text-sm text-slate-900 disabled:bg-slate-100 disabled:text-slate-600"
                 />
               </label>
             </div>
@@ -463,14 +323,6 @@ export const PrimarySchoolView: React.FC<PrimarySchoolViewProps> = ({
       {!schoolClass && tab !== 'setup' && (
         <div className="bg-white border border-dashed border-slate-300 rounded-xl p-10 text-center space-y-3">
           <p className="text-sm text-slate-600">{p.noPrimaryClass}</p>
-          <button
-            type="button"
-            onClick={() => setTab('setup')}
-            className="min-h-[44px] inline-flex items-center gap-2 rounded-lg bg-primary-600 px-4 text-sm font-semibold text-white hover:bg-primary-700"
-          >
-            <Plus className="w-4 h-4" />
-            {p.createClass}
-          </button>
         </div>
       )}
 
@@ -506,9 +358,9 @@ export const PrimarySchoolView: React.FC<PrimarySchoolViewProps> = ({
                     {subjects.map((s) => (
                       <th key={s.id} className="py-2.5 px-1.5 text-center whitespace-nowrap">
                         {s.name}
-                        <span className="block text-[10px] font-semibold text-slate-500">/{primarySubjectScale(schoolClass, s)}</span>
+                        <span className="block text-[11px] font-semibold text-slate-500">/{primarySubjectScale(schoolClass, s)}</span>
                         {s.coefficient !== 1 && (
-                          <span className="block text-[10px] font-semibold text-primary-700">coef. {formatPrimaryNumber(s.coefficient)}</span>
+                          <span className="block text-[11px] font-semibold text-primary-700">coef. {formatPrimaryNumber(s.coefficient)}</span>
                         )}
                       </th>
                     ))}
@@ -532,7 +384,7 @@ export const PrimarySchoolView: React.FC<PrimarySchoolViewProps> = ({
                         >
                           {row.student.lastName.toUpperCase()} {row.student.firstName.toUpperCase()}
                         </span>
-                        <span className="block text-[11px] text-slate-500 font-mono-num">{row.student.matricule}</span>
+                        <span className="block text-xs text-slate-500 font-mono-num">{row.student.matricule}</span>
                       </td>
                       {subjects.map((subject, colIdx) => {
                         const key = `${row.student.id}::${subject.id}`;
@@ -545,6 +397,7 @@ export const PrimarySchoolView: React.FC<PrimarySchoolViewProps> = ({
                               inputMode="decimal"
                               data-cell={`${rowIdx}-${colIdx}`}
                               value={value}
+                              disabled={!canGrade || !!findGrade(row.student.id, subject.id)?.details?.length}
                               onChange={(e) => setDrafts((d) => ({ ...d, [key]: e.target.value }))}
                               onBlur={() => commitCell(row, subject)}
                               onKeyDown={(e) => handleCellKey(e, rowIdx, colIdx)}
@@ -561,7 +414,7 @@ export const PrimarySchoolView: React.FC<PrimarySchoolViewProps> = ({
                       </td>
                       <td
                         className={`py-1.5 px-2 text-center font-mono-num font-bold ${
-                          row.admitted === null ? 'text-slate-400' : row.admitted ? 'text-primary-700' : 'text-red-600'
+                          row.admitted === null ? 'text-slate-500' : row.admitted ? 'text-primary-700' : 'text-red-600'
                         }`}
                       >
                         {formatPrimaryNumber(row.average)}
@@ -725,174 +578,6 @@ export const PrimarySchoolView: React.FC<PrimarySchoolViewProps> = ({
       {/* ---------- Setup ---------- */}
       {tab === 'setup' && (
         <div className="space-y-5">
-          <form onSubmit={handleCreateClass} className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
-            <h2 className="text-base font-bold text-slate-900">{p.createClass}</h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              <label className="block">
-                <span className="text-xs font-semibold text-slate-600">{p.course}</span>
-                <select value={newCourse} onChange={(e) => setNewCourse(e.target.value)} className={`mt-1 w-full ${inputCls}`}>
-                  {PRIMARY_COURSES.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="block">
-                <span className="text-xs font-semibold text-slate-600">{t.school.className}</span>
-                <input
-                  type="text"
-                  value={newClassName}
-                  onChange={(e) => setNewClassName(e.target.value)}
-                  placeholder={`${newCourse} (${p.optional})`}
-                  className={`mt-1 w-full ${inputCls}`}
-                />
-              </label>
-              <label className="block">
-                <span className="text-xs font-semibold text-slate-600">{p.teacher}</span>
-                <input
-                  type="text"
-                  required
-                  value={newTeacher}
-                  onChange={(e) => setNewTeacher(e.target.value)}
-                  className={`mt-1 w-full ${inputCls}`}
-                />
-              </label>
-              <button
-                type="submit"
-                className="self-end min-h-[44px] inline-flex items-center justify-center gap-2 rounded-lg bg-primary-600 px-4 text-sm font-semibold text-white hover:bg-primary-700"
-              >
-                <Plus className="w-4 h-4" />
-                {t.common.add}
-              </button>
-            </div>
-            <p className="text-xs text-slate-500">
-              {p.defaultSubjects}: {DEFAULT_PRIMARY_SUBJECTS.join(', ')}
-            </p>
-          </form>
-
-          {schoolClass && (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-              {/* Subjects + coefficients */}
-              <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
-                <h2 className="text-base font-bold text-slate-900">
-                  {p.subjects} — {schoolClass.name}
-                </h2>
-                <p className="text-xs text-slate-500">{p.coeffHelp}</p>
-                <div className="flex items-center gap-2 text-[11px] font-semibold text-slate-500 px-1">
-                  <span className="flex-1">{p.subjectName}</span>
-                  <span className="w-20 text-center">{t.school.coefficient}</span>
-                  <span className="w-10" />
-                </div>
-                <div className="space-y-2">
-                  {subjects.map((subj) => (
-                    <div key={subj.id} className="flex items-center gap-2">
-                      <input
-                        type="text"
-                        value={subjectNames[subj.id] ?? subj.name}
-                        onChange={(e) => setSubjectNames((m) => ({ ...m, [subj.id]: e.target.value }))}
-                        onBlur={() => commitSubjectName(subj)}
-                        className={`flex-1 ${inputCls}`}
-                        aria-label={p.subjectName}
-                      />
-                      <input
-                        type="text"
-                        inputMode="decimal"
-                        value={subjectCoeffs[subj.id] ?? formatPrimaryNumber(subj.coefficient)}
-                        onChange={(e) => setSubjectCoeffs((m) => ({ ...m, [subj.id]: e.target.value }))}
-                        onBlur={() => commitSubjectCoeff(subj)}
-                        onFocus={(e) => e.target.select()}
-                        aria-label={`${t.school.coefficient} — ${subj.name}`}
-                        className={`w-20 ${inputCls} text-center font-mono-num`}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (window.confirm(p.deleteSubjectConfirm.replace('{name}', subj.name))) onDeleteSubject(subj.id);
-                        }}
-                        className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded text-slate-400 hover:text-red-600 hover:bg-red-50"
-                        aria-label={t.common.delete}
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-                <form onSubmit={handleAddSubject} className="flex gap-2 pt-2 border-t border-slate-100">
-                  <input
-                    type="text"
-                    value={newSubject}
-                    onChange={(e) => setNewSubject(e.target.value)}
-                    placeholder={p.subjectName}
-                    className={`flex-1 ${inputCls}`}
-                  />
-                  <button
-                    type="submit"
-                    className="min-h-[44px] inline-flex items-center gap-1.5 rounded-lg bg-accent-500 px-4 text-sm font-semibold text-slate-950 hover:bg-accent-400"
-                  >
-                    <Plus className="w-4 h-4" />
-                    {t.common.add}
-                  </button>
-                </form>
-              </div>
-
-              {/* Enrollment */}
-              <form onSubmit={handleEnroll} className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
-                <h2 className="text-base font-bold text-slate-900">
-                  {t.school.addStudent} — {schoolClass.name} ({stats.enrolled})
-                </h2>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <input type="text" required placeholder={t.school.lastName} value={stuLast} onChange={(e) => setStuLast(e.target.value)} className={inputCls} />
-                  <input type="text" required placeholder={p.firstNames} value={stuFirst} onChange={(e) => setStuFirst(e.target.value)} className={inputCls} />
-                  <select value={stuGender} onChange={(e) => setStuGender(e.target.value as Gender)} className={inputCls} aria-label={t.school.gender}>
-                    <option value="F">{p.girl}</option>
-                    <option value="M">{p.boy}</option>
-                  </select>
-                  <label className="relative block">
-                    <span className="absolute -top-2 left-2 px-1 bg-white text-[10px] font-semibold text-slate-600">
-                      {t.school.dob} *
-                    </span>
-                    <input
-                      type="date"
-                      required
-                      max={todayIso}
-                      value={stuDob}
-                      onChange={(e) => {
-                        setStuDob(e.target.value);
-                        setStuError('');
-                      }}
-                      aria-label={t.school.dob}
-                      className={`w-full ${inputCls} font-mono-num`}
-                    />
-                  </label>
-                  <input
-                    type="text"
-                    placeholder={`${t.school.matricule} (auto)`}
-                    value={stuMatricule}
-                    onChange={(e) => {
-                      setStuMatricule(e.target.value);
-                      setStuError('');
-                    }}
-                    className={`${inputCls} font-mono-num`}
-                  />
-                  <button
-                    type="submit"
-                    className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-lg bg-accent-500 px-4 text-sm font-semibold text-slate-950 hover:bg-accent-400"
-                  >
-                    <Plus className="w-4 h-4" />
-                    {t.school.addStudent}
-                  </button>
-                </div>
-                {stuError && (
-                  <p role="alert" className="text-sm font-semibold text-red-600">
-                    {stuError}
-                  </p>
-                )}
-                <p className="text-xs text-slate-500">{p.enrollHint}</p>
-              </form>
-            </div>
-          )}
-
           {/* Roster header settings */}
           <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
             <h2 className="text-base font-bold text-slate-900">{p.headerTitle}</h2>

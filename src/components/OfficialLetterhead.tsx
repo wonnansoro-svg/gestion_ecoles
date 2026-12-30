@@ -18,7 +18,7 @@ export const OfficialLetterhead: React.FC<OfficialLetterheadProps> = ({ leftLine
         alt="Ministère de l'Éducation Nationale"
         className="h-14 sm:h-16 w-auto shrink-0 object-contain"
       />
-      <div className="text-[11px] sm:text-xs leading-snug text-slate-700 min-w-0">
+      <div className="text-xs leading-snug text-slate-700 min-w-0">
         {leftLines.map((line, index) => (
           <p key={index} className={index === 0 ? 'font-bold uppercase text-slate-900' : undefined}>
             {line}
@@ -27,7 +27,7 @@ export const OfficialLetterhead: React.FC<OfficialLetterheadProps> = ({ leftLine
       </div>
     </div>
     <div className="flex items-center gap-3 min-w-0">
-      <div className="text-[11px] sm:text-xs leading-snug text-slate-700 text-right min-w-0">
+      <div className="text-xs leading-snug text-slate-700 text-right min-w-0">
         {rightLines.map((line, index) => (
           <p key={index} className={index === 0 ? 'font-bold uppercase text-slate-900' : undefined}>
             {line}

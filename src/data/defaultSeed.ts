@@ -1,5 +1,14 @@
 import {
   AttendanceRecord,
+  AccessCode,
+  Evaluation,
+  Expense,
+  FeeAdjustment,
+  FeeType,
+  Member,
+  Payment,
+  PublishedReport,
+  Transfer,
   Grade,
   NotificationLog,
   School,
@@ -7,6 +16,7 @@ import {
   SchoolMessage,
   Student,
   Subject,
+  TreasuryMovement,
   TuitionFee,
 } from '../types';
 
@@ -20,7 +30,30 @@ export interface AppDataset {
   fees: TuitionFee[];
   messages: SchoolMessage[];
   notifications: NotificationLog[];
+  evaluations: Evaluation[];
+  feeTypes: FeeType[];
+  feeAdjustments: FeeAdjustment[];
+  payments: Payment[];
+  expenses: Expense[];
+  treasury: TreasuryMovement[];
+  transfers: Transfer[];
+  reports: PublishedReport[];
+  members: Member[];
+  accessCodes: AccessCode[];
 }
+
+const EMPTY_LISTS = {
+  evaluations: [],
+  feeTypes: [],
+  feeAdjustments: [],
+  payments: [],
+  expenses: [],
+  treasury: [],
+  transfers: [],
+  reports: [],
+  members: [],
+  accessCodes: [],
+};
 
 /** Academic year running at `date`: from September, "2026-2027"; before, "2025-2026". */
 export function currentAcademicYear(date: Date = new Date()): string {
@@ -56,6 +89,7 @@ export function createInitialDataset(ownerId = 'local-teacher'): AppDataset {
     fees: [],
     messages: [],
     notifications: [],
+    ...EMPTY_LISTS,
   };
 }
 
@@ -104,6 +138,8 @@ export function purgeDemoData(dataset: AppDataset): { dataset: AppDataset; remov
   return {
     removed,
     dataset: {
+      ...EMPTY_LISTS,
+      ...dataset,
       school,
       classes: keep(dataset.classes),
       subjects: keep(dataset.subjects),

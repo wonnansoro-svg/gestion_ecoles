@@ -50,6 +50,7 @@ export function primaryScaleFor(
 
 /** Scale of a subject of a primary class, from the course written in the class name. */
 export function primarySubjectScale(c: SchoolClass | undefined, subject: Subject): GradeScale {
+  if (subject.customScale && subject.scale > 0) return subject.scale;
   return primaryScaleFor(c ? primaryCourseOf(c.name) : null, subject.name, subject.scale || DEFAULT_PRIMARY_SCALE);
 }
 

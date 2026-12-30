@@ -1,12 +1,13 @@
-import { Download, FileSpreadsheet, Printer } from 'lucide-react';
+import { Download, FileSpreadsheet, Printer, Send, Undo2 } from 'lucide-react';
 import { OfficialLetterhead } from './OfficialLetterhead';
 import React, { useMemo, useState } from 'react';
 import { AppDataset } from '../data/defaultSeed';
 import { getTranslations } from '../i18n';
 import { ClassStatistics, Language, StudentTermResult, Term } from '../types';
-import { formatRank } from '../utils/calculations';
+import { formatAverage, formatRank, termLabel } from '../utils/calculations';
 import { exportAllReportCardsPDF, exportStudentReportCardPDF, joinParts } from '../utils/exports';
-import { studentMatchesQuery } from '../utils/studentSearch';
+import { formatBirthDate, studentMatchesQuery } from '../utils/studentSearch';
+import { TermTabs } from './ui';
 import { StudentSearchInput } from './StudentSearchInput';
 
 interface ReportCardViewProps {
@@ -19,6 +20,8 @@ interface ReportCardViewProps {
   stats: ClassStatistics;
   lang: Language;
   preferredStudentId?: string;
+  /** Absent for profiles that cannot validate results. */
+  publication?: { publishedAt: string | null; onPublish: () => void; onUnpublish: () => void };
 }
 
 export const ReportCardView: React.FC<ReportCardViewProps> = ({
@@ -31,6 +34,7 @@ export const ReportCardView: React.FC<ReportCardViewProps> = ({
   stats,
   lang,
   preferredStudentId,
+  publication,
 }) => {
   const t = getTranslations(lang);
   const [selectedStudentId, setSelectedStudentId] = useState<string>(preferredStudentId || '');
@@ -83,22 +87,7 @@ export const ReportCardView: React.FC<ReportCardViewProps> = ({
             ))}
           </select>
 
-          <div className="inline-flex items-center p-1 bg-slate-100 rounded-lg">
-            {([1, 2, 3] as Term[]).map((term) => (
-              <button
-                key={term}
-                type="button"
-                onClick={() => onSelectTerm(term)}
-                className={`min-h-[36px] px-3 py-1.5 text-xs font-semibold rounded-md transition whitespace-nowrap shrink-0 ${
-                  selectedTerm === term
-                    ? 'bg-white text-slate-900 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                T{term}
-              </button>
-            ))}
-          </div>
+          <TermTabs school={dataset.school} value={selectedTerm} onChange={onSelectTerm} lang={lang} />
 
           <button
             type="button"
@@ -137,6 +126,30 @@ export const ReportCardView: React.FC<ReportCardViewProps> = ({
         </div>
       </div>
 
+      {publication && schoolClass && (
+        <div className="no-print card p-4 flex flex-wrap items-center justify-between gap-3">
+          <p className="text-sm text-slate-700">
+            {publication.publishedAt
+              ? `${lang === 'fr' ? 'Résultats visibles par les parents depuis le' : 'Visible to parents since'} ${new Date(publication.publishedAt).toLocaleString('fr-FR', { dateStyle: 'long', timeStyle: 'short' })}`
+              : lang === 'fr'
+                ? 'Les parents ne voient pas encore ces résultats.'
+                : 'Parents cannot see these results yet.'}
+          </p>
+          <div className="flex gap-2">
+            {publication.publishedAt && (
+              <button type="button" onClick={publication.onUnpublish} className="btn btn-ghost">
+                <Undo2 className="w-4 h-4" />
+                {lang === 'fr' ? 'Retirer' : 'Withdraw'}
+              </button>
+            )}
+            <button type="button" onClick={publication.onPublish} disabled={stats.evaluatedCount === 0} className="btn btn-primary">
+              <Send className="w-4 h-4" />
+              {publication.publishedAt ? (lang === 'fr' ? 'Mettre à jour' : 'Update') : lang === 'fr' ? 'Publier aux parents' : 'Publish to parents'}
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Printable Official Bulletin Sheet */}
       {activeResult && schoolClass ? (
         <div className="print-sheet bg-white border border-slate-200 rounded-xl p-6 sm:p-8 max-w-4xl mx-auto shadow-sm">
@@ -144,18 +157,21 @@ export const ReportCardView: React.FC<ReportCardViewProps> = ({
           <OfficialLetterhead className="mb-4" leftLines={["Ministère de l'Éducation Nationale", school.drren, school.ief]} rightLines={["République de Côte d'Ivoire", "Union – Discipline – Travail", `Année scolaire ${school.academicYear}`]} />
           <div className="ci-flag-stripe print-color-exact h-1.5 rounded-t-lg" aria-hidden="true" />
           <div className="print-color-exact bg-gradient-to-br from-primary-800 to-primary-950 text-white rounded-b-lg p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-            <div>
+            <div className="flex items-center gap-4">
+              {school.logo && <img src={school.logo} alt="" className="w-16 h-16 rounded-lg bg-white object-contain p-1" />}
+              <div>
               <p className="text-xs text-primary-100">
                 {joinParts([school.country, school.region], ' · ')}
               </p>
               <h2 className="text-xl font-bold mt-1.5">{school.name}</h2>
+              </div>
             </div>
             <div className="sm:text-right">
                             <p className="text-base font-bold mt-1">
                 {t.bulletins.officialHeader}
               </p>
               <p className="text-sm text-accent-300 font-semibold">
-                {lang === 'fr' ? `Trimestre ${selectedTerm}` : `Term ${selectedTerm}`}
+                {termLabel(school, selectedTerm, lang)}
               </p>
             </div>
           </div>
@@ -169,7 +185,7 @@ export const ReportCardView: React.FC<ReportCardViewProps> = ({
               </p>
               <p className="text-xs text-slate-600 mt-1 font-mono-num">
                 {t.school.matricule}: {activeResult.student.matricule} · {t.school.dob}:{' '}
-                {activeResult.student.dateOfBirth} ({activeResult.student.gender})
+                {activeResult.student.dateOfBirth ? formatBirthDate(activeResult.student.dateOfBirth, lang) : '—'} ({activeResult.student.gender})
               </p>
             </div>
             <div className="sm:text-right">
@@ -180,7 +196,7 @@ export const ReportCardView: React.FC<ReportCardViewProps> = ({
                 {t.school.teacherName}: <span className="font-semibold">{schoolClass.teacherName}</span>
               </p>
               <p className="text-xs text-slate-600 mt-0.5">
-                {t.school.parentName}: {activeResult.student.parentName} ({activeResult.student.parentPhone})
+                {t.school.parentName}: {joinParts([activeResult.student.parentName, activeResult.student.parentPhone], ' · ') || '—'}
               </p>
             </div>
           </div>
@@ -205,7 +221,7 @@ export const ReportCardView: React.FC<ReportCardViewProps> = ({
                       {sd.subject.name}
                     </td>
                     <td className="py-2 px-3 text-right font-mono-num font-bold text-slate-900 border-r border-slate-200">
-                      {sd.score !== null ? sd.score.toFixed(2) : '—'}
+                      {sd.score !== null ? `${sd.score.toFixed(2)}/${sd.subject.scale}` : '—'}
                     </td>
                     <td className="py-2 px-2 text-center font-mono-num text-slate-700 border-r border-slate-200">
                       {sd.subject.coefficient}
@@ -214,7 +230,7 @@ export const ReportCardView: React.FC<ReportCardViewProps> = ({
                       {sd.score !== null ? sd.weightedPoints.toFixed(2) : '—'}
                     </td>
                     <td className="py-2 px-3 text-right font-mono-num text-xs text-slate-600 border-r border-slate-200">
-                      {sd.classSubjectAvg !== null ? `${sd.classSubjectAvg.toFixed(2)}/20` : '—'}
+                      {sd.classSubjectAvg !== null ? `${sd.classSubjectAvg.toFixed(2)}/${activeResult.base === 20 ? 20 : sd.subject.scale}` : '—'}
                     </td>
                     <td className="py-2 px-3 text-xs text-slate-700">{sd.remark || '—'}</td>
                   </tr>
@@ -230,13 +246,14 @@ export const ReportCardView: React.FC<ReportCardViewProps> = ({
               <div className="flex justify-between text-sm">
                 <span className="text-slate-600">{t.bulletins.totalPoints}</span>
                 <span className="font-mono-num font-bold text-slate-900">
-                  {activeResult.totalWeightedPoints.toFixed(2)} / {(activeResult.totalCoefficients * 20).toFixed(0)}
+                  {activeResult.totalWeightedPoints.toFixed(2)}
+                  {activeResult.base ? ` / ${(activeResult.totalCoefficients * activeResult.base).toFixed(0)}` : ''}
                 </span>
               </div>
               <div className="flex justify-between text-sm">
                 <span className="text-slate-600">{t.bulletins.studentAvg}</span>
                 <span className="font-mono-num font-bold text-primary-700 text-base">
-                  {activeResult.averageOn20 !== null ? `${activeResult.averageOn20.toFixed(2)} / 20` : '—'}
+                  {formatAverage(activeResult.averageOn20, activeResult.base)}
                 </span>
               </div>
               <div className="flex justify-between text-sm">
@@ -260,27 +277,25 @@ export const ReportCardView: React.FC<ReportCardViewProps> = ({
               <div className="flex justify-between text-sm">
                 <span className="text-slate-600">{t.bulletins.classGeneralAvg}</span>
                 <span className="font-mono-num font-semibold text-slate-900">
-                  {stats.classAverage !== null ? `${stats.classAverage.toFixed(2)} / 20` : '—'}
+                  {formatAverage(stats.classAverage, stats.base)}
                 </span>
               </div>
               <div className="flex justify-between text-sm">
                 <span className="text-slate-600">{t.bulletins.highestAvg}</span>
                 <span className="font-mono-num font-semibold text-primary-700">
-                  {stats.highestAverage !== null ? `${stats.highestAverage.toFixed(2)} / 20` : '—'}
+                  {formatAverage(stats.highestAverage, stats.base)}
                 </span>
               </div>
               <div className="flex justify-between text-sm">
                 <span className="text-slate-600">{t.bulletins.lowestAvg}</span>
                 <span className="font-mono-num font-semibold text-slate-700">
-                  {stats.lowestAverage !== null ? `${stats.lowestAverage.toFixed(2)} / 20` : '—'}
+                  {formatAverage(stats.lowestAverage, stats.base)}
                 </span>
               </div>
               <div className="flex justify-between text-sm pt-1 border-t border-slate-200">
                 <span className="text-slate-600">{t.roster.annualAvg}</span>
                 <span className="font-mono-num font-bold text-slate-900">
-                  {activeResult.termAverages.annual !== null
-                    ? `${activeResult.termAverages.annual.toFixed(2)} / 20`
-                    : '—'}
+                  {formatAverage(activeResult.termAverages.annual, activeResult.base)}
                 </span>
               </div>
             </div>

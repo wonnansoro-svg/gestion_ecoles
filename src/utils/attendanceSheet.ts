@@ -4,6 +4,7 @@ import { AttendanceRecord, School, SchoolClass, Student } from '../types';
 import { drawOfficialBand, joinParts, MINISTRY_LINE, MOTTO_LINE, pdfSafe, REPUBLIC_LINE } from './exports';
 import { getPdfLogos } from './officialLogos';
 import { isPrimaryClass } from './primary';
+import './pdfText';
 
 export type AttendanceSheetPeriod = 'month' | 'week';
 

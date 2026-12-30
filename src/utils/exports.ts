@@ -10,10 +10,11 @@ import {
   StudentTermResult,
   Subject,
   Term,
-  TuitionFee,
 } from '../types';
-import { formatRank } from './calculations';
+import { formatBirthDate } from './studentSearch';
+import { formatAverage, formatRank, termLabel, termShort, termsOf } from './calculations';
 import { getPdfLogos, PdfLogos } from './officialLogos';
+import './pdfText';
 
 // Côte d'Ivoire flag colours used on printed documents.
 const CI_GREEN_DARK: [number, number, number] = [0, 69, 44];
@@ -22,7 +23,7 @@ const CI_ORANGE: [number, number, number] = [247, 127, 0];
 const CI_FLAG_GREEN: [number, number, number] = [0, 158, 96];
 
 /** Thin orange – white – green band under a document header. */
-function drawFlagStripe(doc: jsPDF, x: number, y: number, width: number, height = 1.6) {
+export function drawFlagStripe(doc: jsPDF, x: number, y: number, width: number, height = 1.6) {
   const third = width / 3;
   doc.setFillColor(...CI_ORANGE);
   doc.rect(x, y, third, height, 'F');
@@ -33,7 +34,7 @@ function drawFlagStripe(doc: jsPDF, x: number, y: number, width: number, height 
 }
 
 /** Joins the non-empty parts (ignores blank and placeholder values). */
-export const joinParts = (parts: (string | undefined | null)[], sep: string) =>
+export const joinParts = (parts: (string | undefined | null)[], sep = ' · ') =>
   parts.filter((p): p is string => !!p && !!p.trim() && p.trim() !== '—').join(sep);
 
 export const pdfSafe = (s: string) => s.replace(/[’‘]/g, "'");
@@ -120,16 +121,29 @@ function drawReportCardPage(
   doc.setTextColor(255, 255, 255);
   doc.setFontSize(9);
   doc.setFont('helvetica', 'normal');
-  doc.text(pdfSafe(joinParts([school.country.toUpperCase(), school.region], '  ·  ')), 18, 38);
+  doc.text(pdfSafe(joinParts([school.country.toUpperCase(), school.region], '  ·  ')), school.logo ? 38 : 18, 38);
   doc.setFontSize(13);
   doc.setFont('helvetica', 'bold');
-  doc.text(pdfSafe(school.name), 18, 46);
+  let nameX = 18;
+  if (school.logo) {
+    try {
+      const { width, height } = doc.getImageProperties(school.logo);
+      const k = 16 / Math.max(width, height);
+      doc.setFillColor(255, 255, 255);
+      doc.roundedRect(16, 32, 18, 18, 1.5, 1.5, 'F');
+      doc.addImage(school.logo, 17 + (16 - width * k) / 2, 33 + (16 - height * k) / 2, width * k, height * k, 'school-logo', 'FAST');
+      nameX = 38;
+    } catch {
+      // An unreadable logo must not block the report card.
+    }
+  }
+  doc.text(pdfSafe(school.name), nameX, 46, { maxWidth: 92 });
 
   doc.setFontSize(11);
   doc.text(pdfSafe(t.bulletins.officialHeader), pageWidth - 18, 39, { align: 'right' });
   doc.setFontSize(10);
   doc.setTextColor(255, 186, 102);
-  doc.text(lang === 'fr' ? `Trimestre ${term}` : `Term ${term}`, pageWidth - 18, 46, { align: 'right' });
+  doc.text(termLabel(school, term, lang), pageWidth - 18, 46, { align: 'right' });
 
   // Student Info Box at Top of Report Card
   doc.setDrawColor(203, 213, 225);
@@ -144,19 +158,19 @@ function drawReportCardPage(
   doc.setFontSize(9);
   doc.setFont('helvetica', 'normal');
   doc.text(`${t.school.matricule}: ${student.matricule}`, 18, 69);
-  doc.text(`${t.school.dob}: ${student.dateOfBirth || '—'}  (${student.gender})`, 18, 74);
+  doc.text(`${t.school.dob}: ${student.dateOfBirth ? formatBirthDate(student.dateOfBirth, lang) : '—'}  (${student.gender})`, 18, 74);
 
   doc.text(`${t.common.classLabel}: ${schoolClass.name} (${schoolClass.level})`, 110, 63);
   doc.text(`${t.school.teacherName}: ${schoolClass.teacherName}`, 110, 69);
-  doc.text(`${t.school.parentName}: ${student.parentName} (${student.parentPhone})`, 110, 74);
+  doc.text(`${t.school.parentName}: ${joinParts([student.parentName, student.parentPhone], ' - ') || '—'}`, 110, 74);
 
   // Grades Table
   const rows = result.subjectDetails.map((d) => [
     d.subject.name,
-    d.score !== null ? d.score.toFixed(2) : '—',
+    d.score !== null ? `${d.score.toFixed(2)}/${d.subject.scale}` : '—',
     d.subject.coefficient.toString(),
     d.score !== null ? d.weightedPoints.toFixed(2) : '—',
-    d.classSubjectAvg !== null ? `${d.classSubjectAvg.toFixed(2)}/20` : '—',
+    d.classSubjectAvg !== null ? `${d.classSubjectAvg.toFixed(2)}${result.base === 20 ? '/20' : `/${d.subject.scale}`}` : '—',
     d.remark || '—',
   ]);
 
@@ -177,10 +191,14 @@ function drawReportCardPage(
     headStyles: { fillColor: CI_GREEN, textColor: [255, 255, 255], fontStyle: 'bold' },
     alternateRowStyles: { fillColor: [240, 249, 244] },
     columnStyles: {
-      1: { halign: 'right', cellWidth: 18 },
+      1: { halign: 'right', cellWidth: 22 },
       2: { halign: 'center', cellWidth: 15 },
       3: { halign: 'right', cellWidth: 20 },
       4: { halign: 'right', cellWidth: 24 },
+    },
+    // Column styles do not reach the header row.
+    didParseCell: (d) => {
+      if (d.section === 'head' && [1, 2, 3, 4].includes(d.column.index)) d.cell.styles.halign = d.column.index === 2 ? 'center' : 'right';
     },
     margin: { left: 14, right: 14 },
   });
@@ -200,12 +218,12 @@ function drawReportCardPage(
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9);
   doc.text(
-    `${t.bulletins.totalPoints}: ${result.totalWeightedPoints.toFixed(2)} / ${(result.totalCoefficients * 20).toFixed(0)}`,
+    `${t.bulletins.totalPoints}: ${result.totalWeightedPoints.toFixed(2)}${result.base ? ` / ${(result.totalCoefficients * result.base).toFixed(0)}` : ''}`,
     18,
     summaryY + 14
   );
   doc.text(
-    `${t.bulletins.studentAvg}: ${result.averageOn20 !== null ? `${result.averageOn20.toFixed(2)} / 20` : '—'}`,
+    `${t.bulletins.studentAvg}: ${formatAverage(result.averageOn20, result.base)}`,
     18,
     summaryY + 20
   );
@@ -216,17 +234,17 @@ function drawReportCardPage(
   );
 
   doc.text(
-    `${t.bulletins.classGeneralAvg}: ${stats.classAverage !== null ? `${stats.classAverage.toFixed(2)} / 20` : '—'}`,
+    `${t.bulletins.classGeneralAvg}: ${formatAverage(stats.classAverage, stats.base)}`,
     108,
     summaryY + 14
   );
   doc.text(
-    `${t.bulletins.highestAvg}: ${stats.highestAverage !== null ? `${stats.highestAverage.toFixed(2)} / 20` : '—'}`,
+    `${t.bulletins.highestAvg}: ${formatAverage(stats.highestAverage, stats.base)}`,
     108,
     summaryY + 20
   );
   doc.text(
-    `${t.bulletins.decision}: ${lang === 'fr' ? result.appreciation.fr : result.appreciation.en}`,
+    pdfSafe(`${t.bulletins.decision}: ${lang === 'fr' ? result.appreciation.fr : result.appreciation.en}`),
     108,
     summaryY + 26
   );
@@ -306,7 +324,7 @@ export async function exportClassRosterPDF(
   doc.setTextColor(255, 255, 255);
   doc.setFontSize(12);
   doc.setFont('helvetica', 'bold');
-  doc.text(pdfSafe(joinParts([school.name, `${t.roster.title} (T${term})`], ' — ')), 16, 35.5);
+  doc.text(pdfSafe(joinParts([school.name, `${t.roster.title} (${termShort(school, term)})`], ' — ')), 16, 35.5);
   doc.setFontSize(8.5);
   doc.setFont('helvetica', 'normal');
   doc.text(
@@ -326,9 +344,7 @@ export async function exportClassRosterPDF(
         `${t.school.lastName} & ${t.school.firstName}`,
         t.school.gender,
         t.school.dob,
-        t.roster.t1,
-        t.roster.t2,
-        t.roster.t3,
+        ...termsOf(school).map((n) => `Moy. ${termShort(school, n)}`),
         t.roster.annualAvg,
         t.grades.appreciation,
       ],
@@ -339,9 +355,7 @@ export async function exportClassRosterPDF(
       `${r.student.lastName.toUpperCase()} ${r.student.firstName}`,
       r.student.gender,
       r.student.dateOfBirth,
-      r.termAverages.term1 !== null ? r.termAverages.term1.toFixed(2) : '—',
-      r.termAverages.term2 !== null ? r.termAverages.term2.toFixed(2) : '—',
-      r.termAverages.term3 !== null ? r.termAverages.term3.toFixed(2) : '—',
+      ...termsOf(school).map((n) => r.termAverages[`term${n}`]?.toFixed(2) ?? '—'),
       r.termAverages.annual !== null ? r.termAverages.annual.toFixed(2) : '—',
       lang === 'fr' ? r.appreciation.fr : r.appreciation.en,
     ]),
@@ -394,9 +408,7 @@ export function exportClassRosterExcel(
     ...classSubjects.map((s) => `${s.name} (/${s.scale}, c.${s.coefficient})`),
     t.grades.totalWeighted,
     t.grades.average,
-    t.roster.t1,
-    t.roster.t2,
-    t.roster.t3,
+    ...termsOf(school).map((n) => `Moy. ${termShort(school, n)}`),
     t.roster.annualAvg,
     t.grades.appreciation,
   ];
@@ -411,9 +423,7 @@ export function exportClassRosterExcel(
     ...r.subjectDetails.map((sd) => (sd.score !== null ? sd.score : '')),
     r.totalWeightedPoints,
     r.averageOn20 ?? '',
-    r.termAverages.term1 ?? '',
-    r.termAverages.term2 ?? '',
-    r.termAverages.term3 ?? '',
+    ...termsOf(school).map((n) => r.termAverages[`term${n}`] ?? ''),
     r.termAverages.annual ?? '',
     lang === 'fr' ? r.appreciation.fr : r.appreciation.en,
   ]);
@@ -438,57 +448,4 @@ export function exportClassRosterExcel(
   XLSX.utils.book_append_sheet(wb, summarySheet, 'Summary');
 
   XLSX.writeFile(wb, `Classe_${schoolClass.name.replace(/\s+/g, '_')}_T${term}.xlsx`);
-}
-
-export function exportFeeReceiptPDF(
-  school: School,
-  schoolClass: SchoolClass | undefined,
-  studentName: string,
-  matricule: string,
-  fee: TuitionFee,
-  lang: Language
-) {
-  const t = getTranslations(lang);
-  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a5' });
-  const pageWidth = doc.internal.pageSize.getWidth();
-
-  doc.setFillColor(...CI_GREEN_DARK);
-  doc.rect(10, 10, pageWidth - 20, 22, 'F');
-  drawFlagStripe(doc, 10, 32, pageWidth - 20);
-  doc.setTextColor(255, 255, 255);
-  doc.setFontSize(12);
-  doc.setFont('helvetica', 'bold');
-  doc.text(school.name, 14, 19);
-  doc.setFontSize(8.5);
-  doc.setFont('helvetica', 'normal');
-  doc.text(`${school.drren} · ${school.ief}`, 14, 26);
-
-  doc.setTextColor(15, 23, 42);
-  doc.setFontSize(12);
-  doc.setFont('helvetica', 'bold');
-  doc.text(
-    lang === 'fr' ? `REÇU DE PAIEMENT N° ${fee.receiptNumber || fee.id.slice(0, 8)}` : `PAYMENT RECEIPT #${fee.receiptNumber || fee.id.slice(0, 8)}`,
-    14,
-    42
-  );
-
-  autoTable(doc, {
-    startY: 48,
-    body: [
-      [t.grades.student, `${studentName} (${matricule})`],
-      [t.common.classLabel, schoolClass?.name ?? '—'],
-      [t.fees.feeLabel, fee.label],
-      [t.fees.amountDue, `${fee.amountDue.toLocaleString()} ${fee.currency}`],
-      [t.fees.amountPaid, `${fee.amountPaid.toLocaleString()} ${fee.currency}`],
-      [t.fees.balance, `${Math.max(0, fee.amountDue - fee.amountPaid).toLocaleString()} ${fee.currency}`],
-      [t.fees.method, t.fees.methods[fee.method]],
-      [t.fees.status, t.fees[fee.status]],
-      ['Date', fee.paidAt || new Date().toISOString().slice(0, 10)],
-    ],
-    styles: { fontSize: 9.5, cellPadding: 3 },
-    theme: 'grid',
-    margin: { left: 10, right: 10 },
-  });
-
-  doc.save(`Recu_${fee.receiptNumber || fee.id}.pdf`);
 }

@@ -3,7 +3,7 @@ import React, { useMemo, useState } from 'react';
 import { AppDataset } from '../data/defaultSeed';
 import { getTranslations } from '../i18n';
 import { Language, NavTab, StudentTermResult, Term } from '../types';
-import { computeClassResults, formatRank, getAppreciation } from '../utils/calculations';
+import { annualAverage, computeClassResults, formatRank, getAppreciation, gradingOf, termsOf } from '../utils/calculations';
 import { computeAge, formatBirthDate, studentMatchesQuery } from '../utils/studentSearch';
 import { StudentSearchInput } from './StudentSearchInput';
 
@@ -15,7 +15,6 @@ interface AveragesViewProps {
   onOpenTab: (tab: NavTab, classId: string) => void;
 }
 
-const TERMS: Term[] = [1, 2, 3];
 
 const fmt = (v: number | null | undefined) => (v === null || v === undefined ? '—' : v.toFixed(2));
 
@@ -27,6 +26,8 @@ export const AveragesView: React.FC<AveragesViewProps> = ({
   onOpenTab,
 }) => {
   const t = getTranslations(lang);
+  const grading = useMemo(() => gradingOf(dataset.school), [dataset.school]);
+  const TERMS = useMemo(() => termsOf(dataset.school), [dataset.school]);
   const [search, setSearch] = useState('');
   const [classFilter, setClassFilter] = useState<string>('all');
   const [detailTerm, setDetailTerm] = useState<Term>(1);
@@ -59,7 +60,8 @@ export const AveragesView: React.FC<AveragesViewProps> = ({
         dataset.subjects,
         dataset.grades,
         student.classId,
-        term
+        term,
+        grading
       );
       map.set(
         term,
@@ -67,7 +69,7 @@ export const AveragesView: React.FC<AveragesViewProps> = ({
       );
     }
     return map;
-  }, [dataset.students, dataset.subjects, dataset.grades, student]);
+  }, [dataset.students, dataset.subjects, dataset.grades, student, grading, TERMS]);
 
   const classSubjects = useMemo(
     () => (student ? dataset.subjects.filter((s) => s.classId === student.classId) : []),
@@ -81,14 +83,10 @@ export const AveragesView: React.FC<AveragesViewProps> = ({
         const perTerm = TERMS.map((term) =>
           termResults.get(term)?.subjectDetails.find((d) => d.subject.id === subject.id)
         );
-        const valid = perTerm
-          .map((d) => d?.normalizedOn20)
-          .filter((v): v is number => v !== null && v !== undefined);
-        const annual =
-          valid.length > 0 ? Number((valid.reduce((a, b) => a + b, 0) / valid.length).toFixed(2)) : null;
+        const annual = annualAverage(perTerm.map((d) => d?.normalizedOn20 ?? null), grading);
         return { subject, perTerm, annual };
       }),
-    [classSubjects, termResults]
+    [classSubjects, termResults, grading, TERMS]
   );
 
   const anyResult = termResults.get(1) ?? termResults.get(2) ?? termResults.get(3);
@@ -226,7 +224,7 @@ export const AveragesView: React.FC<AveragesViewProps> = ({
                   <p className="text-2xl font-bold font-mono-num mt-1">{fmt(termAverages?.annual)}</p>
                   <p className="text-xs text-primary-100 mt-0.5">
                     {termAverages?.annual !== null && termAverages?.annual !== undefined
-                      ? getAppreciation(termAverages.annual)[lang]
+                      ? getAppreciation(termAverages.annual, grading)[lang]
                       : '—'}
                   </p>
                 </div>
@@ -320,7 +318,7 @@ export const AveragesView: React.FC<AveragesViewProps> = ({
                         </thead>
                         <tbody className="divide-y divide-slate-100">
                           {detail.subjectDetails.map((d) => (
-                            <tr key={d.subject.id} className={d.score === null ? 'text-slate-400' : ''}>
+                            <tr key={d.subject.id} className={d.score === null ? 'text-slate-500' : ''}>
                               <td className="py-2 pr-3">{d.subject.name}</td>
                               {d.score === null ? (
                                 <td className="py-2 px-3 text-right text-xs italic" colSpan={4}>

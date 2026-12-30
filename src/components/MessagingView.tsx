@@ -1,20 +1,23 @@
 import { Lock, Send } from 'lucide-react';
+import { joinParts } from '../utils/exports';
 import React, { useMemo, useState } from 'react';
 import { AppDataset } from '../data/defaultSeed';
 import { getTranslations } from '../i18n';
-import { Language, SchoolMessage } from '../types';
-import { sendBrowserPushNotification } from '../utils/pushNotifications';
+import { Language, Role, SchoolMessage } from '../types';
+import { newId, ROLE_LABELS } from '../utils/roles';
 import { studentMatchesQuery } from '../utils/studentSearch';
+import { ClassSelect } from './ui';
 import { StudentSearchInput } from './StudentSearchInput';
 
 interface MessagingViewProps {
   dataset: AppDataset;
   selectedClassId: string;
   lang: Language;
-  senderRole: 'teacher' | 'parent';
+  senderRole: Role;
   senderUid: string;
   senderName: string;
   fixedStudentId?: string;
+  onSelectClass?: (id: string) => void;
   onSendMessage: (msg: SchoolMessage) => Promise<void>;
 }
 
@@ -26,6 +29,7 @@ export const MessagingView: React.FC<MessagingViewProps> = ({
   senderUid,
   senderName,
   fixedStudentId,
+  onSelectClass,
   onSendMessage,
 }) => {
   const t = getTranslations(lang);
@@ -55,7 +59,7 @@ export const MessagingView: React.FC<MessagingViewProps> = ({
     setText('');
 
     await onSendMessage({
-      id: `msg-${Date.now()}`,
+      id: newId('msg'),
       ownerId: dataset.school.ownerId,
       schoolId: dataset.school.id,
       studentId: currentStudent.id,
@@ -67,10 +71,6 @@ export const MessagingView: React.FC<MessagingViewProps> = ({
       createdAt: new Date().toISOString(),
     });
 
-    await sendBrowserPushNotification(
-      `${senderName} — ${currentStudent.firstName} ${currentStudent.lastName}`,
-      body
-    );
   };
 
   return (
@@ -82,7 +82,7 @@ export const MessagingView: React.FC<MessagingViewProps> = ({
         </div>
         <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary-700">
           <Lock className="w-4 h-4" />
-          {lang === 'fr' ? 'Canal chiffré TLS · Accès restreint' : 'TLS Encrypted · Role-Scoped'}
+          {lang === 'fr' ? 'Visible par l’école et la famille' : 'Seen by the school and the family'}
         </span>
       </div>
 
@@ -93,6 +93,7 @@ export const MessagingView: React.FC<MessagingViewProps> = ({
             <p className="px-2 py-1 text-xs font-semibold text-slate-500">
               {t.messages.selectConversation}
             </p>
+            {onSelectClass && <ClassSelect classes={dataset.classes} value={selectedClassId} onChange={onSelectClass} />}
             <StudentSearchInput value={search} onChange={setSearch} placeholder={t.common.search} className="w-full" />
             {students.filter((st) => studentMatchesQuery(st, search)).map((st) => {
               const count = dataset.messages.filter((m) => m.studentId === st.id).length;
@@ -115,7 +116,7 @@ export const MessagingView: React.FC<MessagingViewProps> = ({
                     <span className="text-xs font-mono-num text-slate-500">{count}</span>
                   </div>
                   <p className="text-xs text-slate-500 mt-0.5 truncate">
-                    {st.matricule} · {st.parentName} · {st.parentPhone}
+                    {joinParts([st.matricule, st.parentName, st.parentPhone])}
                   </p>
                 </button>
               );
@@ -137,7 +138,7 @@ export const MessagingView: React.FC<MessagingViewProps> = ({
                     {currentStudent.lastName.toUpperCase()} {currentStudent.firstName}
                   </p>
                   <p className="text-xs text-slate-500">
-                    {t.school.parentName}: {currentStudent.parentName} · {currentStudent.parentEmail}
+                    {t.school.parentName}: {joinParts([currentStudent.parentName, currentStudent.parentEmail]) || '—'}
                   </p>
                 </div>
               </div>
@@ -147,7 +148,7 @@ export const MessagingView: React.FC<MessagingViewProps> = ({
                   <p className="text-sm text-slate-500 text-center py-12">{t.common.noData}</p>
                 ) : (
                   threadMessages.map((m) => {
-                    const isMe = m.senderRole === senderRole;
+                    const isMe = m.senderUid === senderUid;
                     return (
                       <div key={m.id} className={`flex ${isMe ? 'justify-end' : 'justify-start'}`}>
                         <div
@@ -158,14 +159,12 @@ export const MessagingView: React.FC<MessagingViewProps> = ({
                           }`}
                         >
                           <div
-                            className={`text-[11px] mb-1 font-medium ${
+                            className={`text-xs mb-1 font-medium ${
                               isMe ? 'text-primary-100' : 'text-slate-500'
                             }`}
                           >
                             {m.senderName} ·{' '}
-                            {m.senderRole === 'teacher'
-                              ? t.messages.teacherBadge
-                              : t.messages.parentBadge}
+                            {ROLE_LABELS[m.senderRole]?.[lang]}
                           </div>
                           <p className="leading-relaxed">{m.text}</p>
                         </div>

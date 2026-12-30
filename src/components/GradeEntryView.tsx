@@ -4,7 +4,8 @@ import { AppDataset } from '../data/defaultSeed';
 import { getTranslations } from '../i18n';
 import { studentMatchesQuery } from '../utils/studentSearch';
 import { Grade, GradeScale, Language, StudentTermResult, Term } from '../types';
-import { formatRank } from '../utils/calculations';
+import { formatRank, normalizeTo20 } from '../utils/calculations';
+import { TermTabs } from './ui';
 
 interface GradeEntryViewProps {
   dataset: AppDataset;
@@ -15,6 +16,11 @@ interface GradeEntryViewProps {
   results: StudentTermResult[];
   lang: Language;
   onUpsertGrade: (grade: Grade) => Promise<void>;
+  onDeleteGrade: (id: string) => Promise<void>;
+  /** False when the term is closed. */
+  canEdit: boolean;
+  /** Subjects of the signed-in teacher. */
+  canEditSubject: (subjectId: string) => boolean;
 }
 
 export const GradeEntryView: React.FC<GradeEntryViewProps> = ({
@@ -26,10 +32,16 @@ export const GradeEntryView: React.FC<GradeEntryViewProps> = ({
   results,
   lang,
   onUpsertGrade,
+  onDeleteGrade,
+  canEdit,
+  canEditSubject,
 }) => {
   const t = getTranslations(lang);
   const [search, setSearch] = useState('');
   const [activeRemarkKey, setActiveRemarkKey] = useState<string | null>(null);
+  /** Text being typed; saved when leaving the cell. */
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [error, setError] = useState('');
 
   const classSubjects = dataset.subjects.filter((s) => s.classId === selectedClassId);
   const filtered = results.filter((r) => studentMatchesQuery(r.student, search));
@@ -43,16 +55,25 @@ export const GradeEntryView: React.FC<GradeEntryViewProps> = ({
     scale: GradeScale,
     rawVal: string
   ) => {
-    if (rawVal === '') return;
-    const num = Number(rawVal);
-    if (Number.isNaN(num)) return;
-    const clamped = Math.max(0, Math.min(scale, num));
     const existing = dataset.grades.find(
       (g) => g.studentId === studentId && g.subjectId === subjectId && g.term === selectedTerm
     );
 
+    if (rawVal.trim() === '') {
+      if (existing) await onDeleteGrade(existing.id);
+      return;
+    }
+    const num = Number(rawVal.replace(',', '.'));
+    // Out of range: refused rather than silently changed into another grade.
+    if (Number.isNaN(num) || num < 0 || num > scale) {
+      setError(lang === 'fr' ? `Note refusée : saisissez un nombre entre 0 et ${scale}.` : `Rejected: enter 0 to ${scale}.`);
+      return;
+    }
+    setError('');
+    if (existing?.score === num && existing.scale === scale) return;
+
     const autoRemark = (val: number) => {
-      const n20 = scale === 10 ? val * 2 : val;
+      const n20 = normalizeTo20(val, scale);
       if (n20 >= 16) return lang === 'fr' ? 'Excellent travail' : 'Excellent work';
       if (n20 >= 14) return lang === 'fr' ? 'Très satisfaisant' : 'Very good';
       if (n20 >= 12) return lang === 'fr' ? 'Assez bien' : 'Good progress';
@@ -69,9 +90,9 @@ export const GradeEntryView: React.FC<GradeEntryViewProps> = ({
       subjectId,
       parentEmail,
       term: selectedTerm,
-      score: clamped,
+      score: num,
       scale,
-      remark: existing?.remark || autoRemark(clamped),
+      remark: autoRemark(num),
       subjectName,
       coefficient,
     });
@@ -89,17 +110,10 @@ export const GradeEntryView: React.FC<GradeEntryViewProps> = ({
     const existing = dataset.grades.find(
       (g) => g.studentId === studentId && g.subjectId === subjectId && g.term === selectedTerm
     );
+    // A remark alone must not create a grade of 0.
+    if (!existing) return;
     await onUpsertGrade({
-      id: existing?.id || `grd-${studentId}-${subjectId}-t${selectedTerm}`,
-      ownerId: dataset.school.ownerId,
-      schoolId: dataset.school.id,
-      classId: selectedClassId,
-      studentId,
-      subjectId,
-      parentEmail,
-      term: selectedTerm,
-      score: existing?.score ?? 0,
-      scale,
+      ...existing,
       remark,
       subjectName,
       coefficient,
@@ -138,24 +152,20 @@ export const GradeEntryView: React.FC<GradeEntryViewProps> = ({
             ))}
           </select>
 
-          <div className="inline-flex items-center p-1 bg-slate-100 rounded-lg">
-            {([1, 2, 3] as Term[]).map((term) => (
-              <button
-                key={term}
-                type="button"
-                onClick={() => onSelectTerm(term)}
-                className={`min-h-[36px] px-3 py-1.5 text-xs font-semibold rounded-md transition whitespace-nowrap shrink-0 ${
-                  selectedTerm === term
-                    ? 'bg-white text-slate-900 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                {lang === 'fr' ? `T${term}` : `Term ${term}`}
-              </button>
-            ))}
-          </div>
+          <TermTabs school={dataset.school} value={selectedTerm} onChange={onSelectTerm} lang={lang} />
         </div>
       </div>
+
+      {!canEdit && (
+        <p className="rounded-xl bg-slate-100 px-4 py-3 text-sm font-semibold text-slate-700">
+          {lang === 'fr' ? 'Cette période est clôturée : les notes ne sont plus modifiables.' : 'This term is closed.'}
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">
+          {error}
+        </p>
+      )}
 
       {/* Tablet-friendly spreadsheet grade entry */}
       <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
@@ -167,7 +177,7 @@ export const GradeEntryView: React.FC<GradeEntryViewProps> = ({
                 {classSubjects.map((sub) => (
                   <th key={sub.id} className="py-3 px-3 text-center min-w-[125px]">
                     <div className="text-slate-900 font-semibold truncate max-w-[130px] mx-auto">{sub.name}</div>
-                    <div className="text-[11px] font-normal text-slate-500 font-mono-num mt-0.5">
+                    <div className="text-xs font-normal text-slate-500 font-mono-num mt-0.5">
                       /{sub.scale} · Coeff {sub.coefficient}
                     </div>
                   </th>
@@ -191,12 +201,17 @@ export const GradeEntryView: React.FC<GradeEntryViewProps> = ({
                     return (
                       <td key={sd.subject.id} className="py-2 px-2.5 text-center align-top">
                         <input
-                          type="number"
-                          min={0}
-                          max={sd.subject.scale}
-                          step={0.25}
-                          value={sd.score !== null ? sd.score : ''}
-                          onChange={(e) =>
+                          type="text"
+                          inputMode="decimal"
+                          disabled={!canEdit || !canEditSubject(sd.subject.id) || !!sd.details?.length}
+                          title={sd.details?.length ? (lang === 'fr' ? 'Calculée à partir des devoirs et interrogations' : 'Computed from assessments') : undefined}
+                          aria-label={`${res.student.lastName} ${res.student.firstName} · ${sd.subject.name}`}
+                          value={drafts[cellKey] ?? (sd.score !== null ? String(sd.score).replace('.', ',') : '')}
+                          onChange={(e) => setDrafts((d) => ({ ...d, [cellKey]: e.target.value }))}
+                          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+                          onBlur={(e) => {
+                            if (drafts[cellKey] === undefined) return;
+                            setDrafts(({ [cellKey]: _done, ...rest }) => rest);
                             handleScoreChange(
                               res.student.id,
                               res.student.parentEmail,
@@ -205,15 +220,16 @@ export const GradeEntryView: React.FC<GradeEntryViewProps> = ({
                               sd.subject.coefficient,
                               sd.subject.scale,
                               e.target.value
-                            )
-                          }
+                            );
+                          }}
                           placeholder={`0–${sd.subject.scale}`}
-                          className="w-20 min-h-[42px] rounded-lg border border-slate-300 px-2 py-1.5 text-center font-mono-num text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-primary-600"
+                          className="w-20 min-h-[42px] rounded-lg border border-slate-300 px-2 py-1.5 text-center font-mono-num text-sm font-semibold text-slate-900 disabled:bg-slate-100 disabled:text-slate-600"
                         />
                         <button
                           type="button"
+                          disabled={!canEdit || !canEditSubject(sd.subject.id) || sd.score === null}
                           onClick={() => setActiveRemarkKey(activeRemarkKey === cellKey ? null : cellKey)}
-                          className="block mx-auto mt-1 text-[11px] text-slate-500 hover:text-primary-600 truncate max-w-[110px]"
+                          className="block mx-auto mt-1 text-xs text-slate-500 hover:text-primary-600 truncate max-w-[110px]"
                         >
                           {sd.remark || t.grades.remarkPlaceholder}
                         </button>
@@ -221,8 +237,10 @@ export const GradeEntryView: React.FC<GradeEntryViewProps> = ({
                           <input
                             type="text"
                             autoFocus
-                            value={sd.remark}
-                            onChange={(e) =>
+                            defaultValue={sd.remark}
+                            maxLength={300}
+                            onBlur={(e) => {
+                              setActiveRemarkKey(null);
                               handleRemarkChange(
                                 res.student.id,
                                 res.student.parentEmail,
@@ -231,9 +249,8 @@ export const GradeEntryView: React.FC<GradeEntryViewProps> = ({
                                 sd.subject.coefficient,
                                 sd.subject.scale,
                                 e.target.value
-                              )
-                            }
-                            onBlur={() => setActiveRemarkKey(null)}
+                              );
+                            }}
                             placeholder={t.grades.remarkPlaceholder}
                             className="mt-1 w-full min-h-[34px] rounded border border-primary-400 px-2 py-1 text-xs"
                           />
@@ -246,7 +263,7 @@ export const GradeEntryView: React.FC<GradeEntryViewProps> = ({
                   </td>
                   <td
                     className={`py-2.5 px-3 text-right font-mono-num font-bold ${
-                      res.averageOn20 !== null && res.averageOn20 >= 10
+                      res.admitted
                         ? 'text-primary-700'
                         : 'text-red-600'
                     }`}

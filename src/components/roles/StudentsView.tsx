@@ -6,8 +6,8 @@ import type { SchoolStore } from '../../hooks/useSchoolStore';
 import { Gender, Language, Student } from '../../types';
 import { printParentCoupons } from '../../utils/receipts';
 import { isStrongCode, newId, pick, studentName } from '../../utils/roles';
-import { downloadStudentTemplate, ImportedStudent, readStudentFile } from '../../utils/studentImport';
-import { computeAge, formatBirthDate, generateUniqueMatricule, isMatriculeTaken, normalizeSearchText, studentMatchesQuery, validateBirthDate } from '../../utils/studentSearch';
+import { downloadStudentTemplate, ImportedStudent, readStudentFile, sameClassName } from '../../utils/studentImport';
+import { computeAge, formatBirthDate, generateUniqueMatricule, isMatriculeTaken, studentMatchesQuery, validateBirthDate } from '../../utils/studentSearch';
 import { StudentSearchInput } from '../StudentSearchInput';
 import { Card, ClassSelect, Empty, Field, inputCls, Modal, PageHeader, Table, tdCls, thCls } from '../ui';
 
@@ -24,12 +24,14 @@ const StudentForm: React.FC<Props & { student: Student | null; classId: string; 
   const [f, setF] = useState({
     lastName: student?.lastName ?? '', firstName: student?.firstName ?? '', gender: (student?.gender ?? 'F') as Gender, dateOfBirth: student?.dateOfBirth ?? '',
     matricule: student?.matricule ?? '', parentName: student?.parentName ?? '', parentPhone: student?.parentPhone ?? '', parentEmail: student?.parentEmail ?? '',
-    classId: student?.classId ?? (classId || classes[0]?.id || ''),
+    classId: student?.classId ?? classId,
   });
   const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
   const set = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }));
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busy) return;
     if (f.dateOfBirth && validateBirthDate(f.dateOfBirth)) return setError(L('Date de naissance invalide.', 'Invalid birth date.'));
     const matricule = f.matricule.trim();
     if (matricule && isMatriculeTaken(everyone.filter((s) => s.id !== student?.id), matricule)) return setError(L('Ce matricule est déjà attribué.', 'This ID is already used.'));
@@ -45,7 +47,10 @@ const StudentForm: React.FC<Props & { student: Student | null; classId: string; 
       teacherName: cls.teacherName,
       schoolName: school.name,
     };
-    if (await store.saveStudents(next)) {
+    setBusy(true);
+    const ok = await store.saveStudents(next);
+    setBusy(false);
+    if (ok) {
       onToast(student ? L('Fiche modifiée', 'Updated') : L('Élève inscrit', 'Student enrolled'));
       onClose();
     }
@@ -58,8 +63,8 @@ const StudentForm: React.FC<Props & { student: Student | null; classId: string; 
         <Field label={L('Sexe', 'Gender')}><select value={f.gender} onChange={(e) => set({ gender: e.target.value as Gender })} className={inputCls}><option value="F">{L('Fille', 'Girl')}</option><option value="M">{L('Garçon', 'Boy')}</option></select></Field>
         <Field label={L('Date de naissance', 'Date of birth')}><input type="date" value={f.dateOfBirth} onChange={(e) => set({ dateOfBirth: e.target.value })} className={inputCls} /></Field>
         <Field label={L('Matricule', 'Student ID')} hint={L('Laissez vide pour un numéro automatique.', 'Leave empty for an automatic number.')}><input maxLength={40} value={f.matricule} onChange={(e) => set({ matricule: e.target.value })} className={inputCls} /></Field>
-        <Field label={L('Classe', 'Class')} hint={student ? L('Pour changer de classe avec les notes, utilisez « Permutations ».', 'Use “Transfers” to move with grades.') : undefined}>
-          <select disabled={!!student && !store.archivedStudents.some((s) => s.id === student.id)} value={f.classId} onChange={(e) => set({ classId: e.target.value })} className={inputCls}>{classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+        <Field label={L('Classe *', 'Class *')} hint={student ? L('Pour changer de classe avec les notes, utilisez « Permutations ».', 'Use “Transfers” to move with grades.') : undefined}>
+          <select required disabled={!!student && !store.archivedStudents.some((s) => s.id === student.id)} value={f.classId} onChange={(e) => set({ classId: e.target.value })} className={inputCls}>{!f.classId && <option value="">{L('Choisir…', 'Choose…')}</option>}{classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
         </Field>
         <Field label={L('Parent / tuteur', 'Parent')}><input maxLength={120} value={f.parentName} onChange={(e) => set({ parentName: e.target.value })} className={inputCls} /></Field>
         <Field label={L('Téléphone du parent', 'Parent phone')}><input type="tel" maxLength={40} value={f.parentPhone} onChange={(e) => set({ parentPhone: e.target.value })} className={inputCls} /></Field>
@@ -82,7 +87,7 @@ const StudentForm: React.FC<Props & { student: Student | null; classId: string; 
 const ImportModal: React.FC<Props & { classId: string; onClose: () => void }> = ({ store, lang, onToast, classId, onClose }) => {
   const L = pick(lang);
   const { school, classes, students } = store.dataset;
-  const [target, setTarget] = useState(classId || classes[0]?.id || '');
+  const [target, setTarget] = useState(classId);
   const [rows, setRows] = useState<ImportedStudent[]>([]);
   const [problems, setProblems] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -98,12 +103,16 @@ const ImportModal: React.FC<Props & { classId: string; onClose: () => void }> = 
       setProblems([L('Fichier illisible. Utilisez un fichier Excel ou CSV.', 'Unreadable file.')]);
     }
   };
+  const classFor = (r: ImportedStudent) => (r.className.trim() ? classes.find((c) => sameClassName(c.name, r.className)) : classes.find((c) => c.id === target));
+  // Nobody is enrolled in another class than the one written in the file.
+  const unknown = [...new Set(rows.filter((r) => r.className.trim() && !classFor(r)).map((r) => r.className.trim()))];
+  const unplaced = rows.filter((r) => !r.className.trim() && !classFor(r)).length;
   const run = async () => {
     const everyone: Student[] = [...students, ...store.archivedStudents];
     const added: Student[] = [];
     const skipped: string[] = [];
     for (const r of rows) {
-      const cls = classes.find((c) => normalizeSearchText(c.name) === normalizeSearchText(r.className)) ?? classes.find((c) => c.id === target);
+      const cls = classFor(r);
       if (!cls) continue;
       if (r.matricule && isMatriculeTaken(everyone, r.matricule)) {
         skipped.push(L(`Ligne ${r.line} : matricule ${r.matricule} déjà inscrit, ignorée.`, `Row ${r.line}: ID already used.`));
@@ -132,10 +141,12 @@ const ImportModal: React.FC<Props & { classId: string; onClose: () => void }> = 
     <Modal title={L('Importer une liste d’élèves', 'Import students')} onClose={onClose}>
       <p className="text-sm text-slate-600">{L('Fichier Excel ou CSV avec au moins les colonnes Nom et Prénoms. Une colonne « Classe » répartit les élèves.', 'Excel or CSV with last and first names.')}</p>
       <button type="button" onClick={downloadStudentTemplate} className="text-sm font-semibold text-primary-700 hover:underline inline-flex items-center gap-1"><Download className="w-4 h-4" />{L('Télécharger le modèle', 'Download the template')}</button>
-      <Field label={L('Classe par défaut', 'Default class')}><select value={target} onChange={(e) => setTarget(e.target.value)} className={inputCls}>{classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
+      <Field label={L('Classe des élèves sans classe dans le fichier', 'Class for students without one in the file')}><select value={target} onChange={(e) => setTarget(e.target.value)} className={inputCls}><option value="">{L('Choisir…', 'Choose…')}</option>{classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
       <Field label={L('Fichier', 'File')}><input type="file" accept=".xlsx,.xls,.csv" onChange={(e) => read(e.target.files?.[0])} className={inputCls} /></Field>
       {problems.length > 0 && <ul className="max-h-32 overflow-y-auto text-xs text-amber-800 bg-amber-50 rounded-lg p-3 space-y-1">{problems.map((p) => <li key={p}>{p}</li>)}</ul>}
-      <button type="button" disabled={rows.length === 0 || busy} onClick={run} className="btn btn-primary w-full">{busy ? L('Inscription en cours…', 'Working…') : L(`Inscrire ${rows.length} élève(s)`, `Enroll ${rows.length}`)}</button>
+      {unknown.length > 0 && <p role="alert" className="text-sm font-semibold text-red-700">{L(`Classe(s) introuvable(s) : ${unknown.slice(0, 8).join(', ')}. Créez-les dans « Classes & Matières » ou corrigez le fichier.`, `Unknown class(es): ${unknown.slice(0, 8).join(', ')}.`)}</p>}
+      {unplaced > 0 && <p role="alert" className="text-sm font-semibold text-red-700">{L(`${unplaced} élève(s) sans classe : choisissez leur classe ci-dessus.`, `${unplaced} student(s) without a class: pick one above.`)}</p>}
+      <button type="button" disabled={rows.length === 0 || busy || unknown.length > 0 || unplaced > 0} onClick={run} className="btn btn-primary w-full">{busy ? L('Inscription en cours…', 'Working…') : L(`Inscrire ${rows.length} élève(s)`, `Enroll ${rows.length}`)}</button>
     </Modal>
   );
 };
@@ -209,8 +220,8 @@ export const StudentsView: React.FC<Props & { selectedClassId: string; onSelectC
           </ul>
         </Card>
       )}
-      {editing && <StudentForm store={store} lang={lang} onToast={onToast} student={editing === 'new' ? null : editing} classId={selectedClassId} onClose={() => setEditing(null)} />}
-      {importing && <ImportModal store={store} lang={lang} onToast={onToast} classId={selectedClassId} onClose={() => setImporting(false)} />}
+      {editing && <StudentForm store={store} lang={lang} onToast={onToast} student={editing === 'new' ? null : editing} classId={classId} onClose={() => setEditing(null)} />}
+      {importing && <ImportModal store={store} lang={lang} onToast={onToast} classId={classId} onClose={() => setImporting(false)} />}
     </div>
   );
 };

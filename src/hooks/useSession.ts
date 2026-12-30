@@ -12,13 +12,17 @@ import {
 } from 'firebase/auth';
 import { collection, doc, getDoc, onSnapshot, query, serverTimestamp, setDoc, where, writeBatch } from 'firebase/firestore';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AppDataset, purgeDemoData } from '../data/defaultSeed';
+import { AppDataset, isDemoSchool, purgeDemoData } from '../data/defaultSeed';
 import { auth, db, googleProvider } from '../firebase';
 import { AccessCode, School, StaffRole, Workspace } from '../types';
 import { generateAccessCode, normalizeCode, STAFF_ROLES } from '../utils/roles';
 
 const LEGACY_DATA_KEY = 'edunote_dataset_v1';
 const ACTIVE_KEY = 'edunote_active_workspace';
+
+/** The first versions created an empty school, without a name, for anyone who signed in. */
+const UNNAMED_SCHOOL = 'Établissement sans nom';
+const displayName = (s: School) => (!s.name || s.name === '—' || isDemoSchool(s) ? UNNAMED_SCHOOL : s.name);
 
 export const workspaceKey = (w: Workspace) => `${w.schoolId}:${w.role}`;
 
@@ -60,6 +64,10 @@ export function authErrorMessage(err: unknown): string {
     case 'auth/operation-not-allowed':
     case 'auth/admin-restricted-operation':
       return 'Ce mode de connexion n’est pas encore activé pour l’application. Contactez l’administrateur.';
+    case 'auth/unauthorized-domain':
+      return 'La connexion Google n’est pas encore autorisée sur cette adresse. Utilisez votre e-mail, ou contactez l’administrateur.';
+    case 'auth/user-disabled':
+      return 'Ce compte est désactivé. Contactez l’administrateur.';
     case 'auth/popup-closed-by-user':
     case 'auth/cancelled-popup-request':
       return '';
@@ -118,7 +126,7 @@ export function useSession() {
           { includeMetadataChanges: true },
           (snap) => {
             if (settled(snap.empty, snap.metadata.fromCache)) {
-              setOwned(snap.docs.map((d) => ({ role: 'director', schoolId: d.id, schoolName: (d.data() as School).name })));
+              setOwned(snap.docs.map((d) => ({ role: 'director', schoolId: d.id, schoolName: displayName(d.data() as School) })));
             }
           },
           () => setOwned([])
@@ -134,7 +142,8 @@ export function useSession() {
   );
   const active = useMemo(() => {
     if (!workspaces) return null;
-    return workspaces.find((w) => workspaceKey(w) === activeKey) ?? (workspaces.length === 1 ? workspaces[0] : null);
+    const only = workspaces.length === 1 && workspaces[0].schoolName !== UNNAMED_SCHOOL ? workspaces[0] : null;
+    return workspaces.find((w) => workspaceKey(w) === activeKey) ?? only;
   }, [workspaces, activeKey]);
 
   const selectWorkspace = useCallback((w: Workspace | null) => {

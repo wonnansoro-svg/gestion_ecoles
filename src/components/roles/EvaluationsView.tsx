@@ -7,7 +7,7 @@ import { localIsoDate } from '../../utils/finance';
 import { primarySubjectScale } from '../../utils/primary';
 import { newId, pick, studentName } from '../../utils/roles';
 import { formatBirthDate } from '../../utils/studentSearch';
-import { Badge, Card, ClassSelect, Empty, Field, inputCls, Modal, PageHeader, Table, tdCls, TermTabs, thCls } from '../ui';
+import { Badge, Card, ClassSelect, Empty, Field, inputCls, Modal, PageHeader, Table, tdCls, TermTabs, thCls, useOnce } from '../ui';
 
 /** Subject average of each student after a change of assessments. */
 export function recomputeSubject(
@@ -75,9 +75,10 @@ const EvaluationForm: React.FC<{ store: SchoolStore; lang: Language; subject: Su
       onClose();
     }
   };
+  const [submitOnce, saving] = useOnce(submit);
   return (
     <Modal wide title={`${subject.name} · ${termLabel(school, term, lang)}`} onClose={onClose}>
-      <form onSubmit={submit} className="space-y-4">
+      <form onSubmit={submitOnce} className="space-y-4">
         {!evaluation && (
           <div className="flex flex-wrap gap-2">
             {kinds.map((k) => <button key={k.id} type="button" onClick={() => setF((x) => ({ ...x, label: `${k.label} ${count + 1}`, weight: String(k.weight), scale: String(k.scale) }))} className="btn btn-ghost !min-h-[36px] !px-3 text-xs">{k.label}</button>)}
@@ -107,7 +108,7 @@ const EvaluationForm: React.FC<{ store: SchoolStore; lang: Language; subject: Su
         </ul>
         {typed > 0 && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">{L(`${typed} moyenne(s) saisie(s) directement dans cette matière : elles seront remplacées par le calcul pour les élèves notés ici.`, `${typed} average(s) typed directly will be replaced for the students graded here.`)}</p>}
         {error && <p role="alert" className="text-sm font-semibold text-red-700">{error}</p>}
-        <button type="submit" className="btn btn-primary w-full">{L('Enregistrer les notes', 'Save grades')}</button>
+        <button type="submit" disabled={saving} className="btn btn-primary w-full">{L('Enregistrer les notes', 'Save grades')}</button>
       </form>
     </Modal>
   );

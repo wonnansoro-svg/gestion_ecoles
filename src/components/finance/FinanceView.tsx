@@ -10,7 +10,7 @@ import { formatBirthDate, studentMatchesQuery } from '../../utils/studentSearch'
 import { StudentSearchInput } from '../StudentSearchInput';
 import { ExpensesTab } from './ExpensesTab';
 import { TreasuryTab } from './TreasuryTab';
-import { Badge, BarList, Card, ClassSelect, Empty, Field, inputCls, Modal, PageHeader, StatTile, Table, Tabs, tdCls, thCls } from '../ui';
+import { Badge, BarList, Card, ClassSelect, Empty, Field, inputCls, Modal, PageHeader, StatTile, Table, Tabs, tdCls, thCls, useOnce } from '../ui';
 
 type Tab = 'cash' | 'accounts' | 'journal' | 'lines' | 'expenses' | 'treasury';
 interface Ctx {
@@ -89,16 +89,17 @@ const AdjustModal: React.FC<Ctx & { student: Student; onClose: () => void }> = (
       onClose();
     }
   };
+  const [submitOnce, saving] = useOnce(submit);
   return (
     <Modal title={`${L('Montant particulier', 'Specific amount')} · ${studentName(student)}`} onClose={onClose}>
-      <form onSubmit={submit} className="space-y-3">
+      <form onSubmit={submitOnce} className="space-y-3">
         <p className="text-sm text-slate-600">{L('Bourse, réduction, ou inscription à un service facultatif (cantine, transport…).', 'Scholarship, discount or optional service.')}</p>
         <Field label={L('Ligne', 'Line')}><select value={feeId} onChange={(e) => { setFeeId(e.target.value); setAmount(null); setReason(null); }} className={inputCls}>{available.map((f) => <option key={f.id} value={f.id}>{f.label} ({formatMoney(f.amount, school.currency)}){f.optional ? L(' · facultatif', ' · optional') : ''}</option>)}</select></Field>
         <Field label={L('Montant dû par cet élève', 'Amount due')}><input required type="number" min={0} value={value} onChange={(e) => setAmount(e.target.value)} className={inputCls} /></Field>
         <Field label={L('Motif *', 'Reason *')}><input required maxLength={200} value={text} onChange={(e) => setReason(e.target.value)} placeholder={L('Bourse, fratrie, inscrit à la cantine…', 'Scholarship…')} className={inputCls} /></Field>
         <div className="flex gap-2">
           {existing && <button type="button" className="btn btn-ghost" onClick={async () => { if (await store.deleteFeeAdjustment(existing.id)) onClose(); }}>{L('Revenir au tarif normal', 'Back to standard')}</button>}
-          <button type="submit" disabled={!fee} className="btn btn-primary flex-1">{L('Enregistrer', 'Save')}</button>
+          <button type="submit" disabled={saving || !fee} className="btn btn-primary flex-1">{L('Enregistrer', 'Save')}</button>
         </div>
       </form>
     </Modal>
@@ -225,9 +226,10 @@ const LineForm: React.FC<Ctx & { fee: FeeType | null; onClose: () => void }> = (
       onClose();
     }
   };
+  const [submitOnce, saving] = useOnce(submit);
   return (
     <Modal wide title={fee ? fee.label : L('Nouvelle ligne de recette', 'New revenue line')} onClose={onClose}>
-      <form onSubmit={submit} className="space-y-4">
+      <form onSubmit={submitOnce} className="space-y-4">
         <div className="grid sm:grid-cols-3 gap-3">
           <Field label={L('Libellé *', 'Label *')}><input required autoFocus maxLength={120} value={f.label} onChange={(e) => setF({ ...f, label: e.target.value })} placeholder={L('Scolarité 6e', 'Tuition')} className={inputCls} /></Field>
           <Field label={L('Catégorie', 'Category')}><select value={f.category} onChange={(e) => setF({ ...f, category: e.target.value as FeeCategory })} className={inputCls}>{FEE_CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c[lang]}</option>)}</select></Field>
@@ -253,7 +255,7 @@ const LineForm: React.FC<Ctx & { fee: FeeType | null; onClose: () => void }> = (
           <button type="button" onClick={() => setParts([...parts, { label: `${L('Versement', 'Instalment')} ${parts.length + 1}`, amount: Math.max(0, amount - planned), dueDate: '' }])} className="btn btn-ghost !min-h-[36px] !px-3 text-xs"><Plus className="w-3.5 h-3.5" />{L('Ajouter un versement', 'Add')}</button>
         </fieldset>
         {error && <p role="alert" className="text-sm font-semibold text-red-700">{error}</p>}
-        <button type="submit" className="btn btn-primary w-full">{L('Enregistrer', 'Save')}</button>
+        <button type="submit" disabled={saving} className="btn btn-primary w-full">{L('Enregistrer', 'Save')}</button>
       </form>
     </Modal>
   );

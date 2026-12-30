@@ -46,6 +46,11 @@ import type { YearPlan } from '../utils/yearChange';
 const SCHOOL_PLACEHOLDER = '—';
 const LEGACY_QUEUE_KEY = 'edunote_pending_ops_v1';
 
+/** Fields to write. A school of the first versions may have no name yet: a blank one is refused, so leave it as it is. */
+function schoolData({ id: _id, name, ...rest }: School): Record<string, unknown> {
+  return name.trim() ? { ...rest, name } : rest;
+}
+
 type ListName = Exclude<keyof AppDataset, 'school'>;
 type Write = { path: string; data?: Record<string, unknown>; remove?: boolean; update?: boolean; replace?: boolean };
 
@@ -120,7 +125,7 @@ export function useSchoolStore(workspace: Workspace, user: User, onWriteError: (
             drren: clean(s.drren),
             ief: clean(s.ief),
             directorName: clean(s.directorName),
-            country: s.country === SCHOOL_PLACEHOLDER ? '' : s.country,
+            country: !s.country || s.country === SCHOOL_PLACEHOLDER ? 'Côte d’Ivoire' : s.country,
           });
         },
         () => setDenied(true)
@@ -300,12 +305,11 @@ export function useSchoolStore(workspace: Workspace, user: User, onWriteError: (
   const actions = useMemo(
     () => ({
       updateSchool: async (next: School) => {
-        const { id: _id, ...data } = next;
-        return commit([{ path: `schools/${schoolId}`, data }]);
+        return commit([{ path: `schools/${schoolId}`, data: schoolData(next) }]);
       },
       /** One single batch: the whole school changes year, or nothing does. */
       changeYear: (plan: YearPlan) => {
-        const { id: _id, ...data } = plan.school;
+        const data = schoolData(plan.school);
         return commit(
           [
             ...plan.closedClasses.map((c) => toWrite('classes', c)),

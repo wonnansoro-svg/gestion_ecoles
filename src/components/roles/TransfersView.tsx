@@ -6,7 +6,7 @@ import { localIsoDate } from '../../utils/finance';
 import { pick, studentName } from '../../utils/roles';
 import { formatBirthDate } from '../../utils/studentSearch';
 import { planTransfer } from '../../utils/transfer';
-import { Card, Field, inputCls, PageHeader, Table, tdCls, thCls } from '../ui';
+import { Card, Field, inputCls, PageHeader, Table, tdCls, thCls, useOnce } from '../ui';
 
 export const TransfersView: React.FC<{ store: SchoolStore; lang: Language; userName: string; onToast: (m: string) => void }> = ({ store, lang, userName, onToast }) => {
   const L = pick(lang);
@@ -35,6 +35,7 @@ export const TransfersView: React.FC<{ store: SchoolStore; lang: Language; userN
       setAId(''); setBId(''); setReason('');
     }
   };
+  const [submitOnce, saving] = useOnce(submit);
   const classField = (label: string, value: string, onChange: (v: string) => void, not: string) => (
     <Field label={label}>
       <select required value={value} onChange={(e) => onChange(e.target.value)} className={inputCls}>
@@ -55,7 +56,7 @@ export const TransfersView: React.FC<{ store: SchoolStore; lang: Language; userN
     <div className="space-y-6">
       <PageHeader title={L('Permutations', 'Transfers')} subtitle={L('Changez un élève de classe ou échangez deux élèves. Leurs notes les suivent.', 'Move or swap students; grades follow.')} />
       <Card>
-        <form onSubmit={submit} className="space-y-4">
+        <form onSubmit={submitOnce} className="space-y-4">
           <div className="inline-flex p-1 bg-slate-100 rounded-lg" role="group">
             {([['move', L('Changer de classe', 'Move'), ArrowRight], ['swap', L('Permuter deux élèves', 'Swap'), ArrowLeftRight]] as const).map(([id, label, Icon]) => (
               <button key={id} type="button" aria-pressed={mode === id} onClick={() => setMode(id)} className={`min-h-[40px] px-4 inline-flex items-center gap-2 rounded-md text-sm font-semibold ${mode === id ? 'bg-white shadow-sm text-primary-800' : 'text-slate-600'}`}><Icon className="w-4 h-4" />{label}</button>
@@ -74,7 +75,7 @@ export const TransfersView: React.FC<{ store: SchoolStore; lang: Language; userN
               {p.lostSubjects.length > 0 && <span className="block text-amber-800">{L('Matières absentes de la nouvelle classe, notes non reprises', 'Subjects missing in the new class')} : {p.lostSubjects.join(', ')}</span>}
             </p>
           ))}
-          <button type="submit" disabled={plans.length === 0} className="btn btn-primary">{L('Valider', 'Confirm')}</button>
+          <button type="submit" disabled={saving || plans.length === 0} className="btn btn-primary">{L('Valider', 'Confirm')}</button>
         </form>
       </Card>
       <Card title={L('Historique', 'History')}>

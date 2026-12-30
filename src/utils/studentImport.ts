@@ -94,3 +94,9 @@ export function downloadStudentTemplate() {
   XLSX.utils.book_append_sheet(wb, ws, 'Élèves');
   XLSX.writeFile(wb, 'Modele_import_eleves.xlsx');
 }
+
+/** "6eA", "6ème A" and "6e a" are the same class; so are "1ère D" and "1re D". */
+export const sameClassName = (a: string, b: string) => {
+  const key = (s: string) => normalizeSearchText(s).replace(/\bterminale\b/, 'tle').replace(/(\d)\s*(?:eme|ere|nde|nd|de|re|e)(?![a-z]{2})/g, '$1e').replace(/[^a-z0-9]/g, '');
+  return key(a) === key(b);
+};

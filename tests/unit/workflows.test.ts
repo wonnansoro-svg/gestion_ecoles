@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as XLSX from 'xlsx';
 import { recomputeSubject } from '../../src/components/roles/EvaluationsView';
 import type { Evaluation, Grade, SchoolClass, Student, Subject } from '../../src/types';
-import { parseDate, readStudentFile } from '../../src/utils/studentImport';
+import { parseDate, readStudentFile, sameClassName } from '../../src/utils/studentImport';
 import { planTransfer } from '../../src/utils/transfer';
 
 const own = { ownerId: 'o', schoolId: 's' };
@@ -54,5 +54,12 @@ describe('transfer', () => {
   it('keeps the former average when the new class adds an assessment', () => {
     const { save } = recomputeSubject(subjects[2], 20, 1, [plan.student], [{ ...evaluation('d2', 10, 1), subjectId: 'mB', classId: 'B' }], plan.grades, () => '');
     expect(save[0].score).toBe(12);
+  });
+});
+
+describe('nom de classe dans un fichier importé', () => {
+  it('reconnaît les écritures courantes sans confondre les classes', () => {
+    for (const [a, b] of [['6e A', '6eA'], ['6e A', '6ème a'], ['6e A', '6 eme A'], ['1re D', '1ère D'], ['2nde C', '2de C'], ['Tle A', 'Terminale A'], ['CP1', 'cp 1'], ['CM2 B', 'CM2-B']]) expect([a, b, sameClassName(a, b)]).toEqual([a, b, true]);
+    for (const [a, b] of [['6e A', '6e B'], ['6e A', '5e A'], ['CP1', 'CP2'], ['CE1', 'CE2'], ['CM1', 'CE1'], ['1re A', '1re D']]) expect([a, b, sameClassName(a, b)]).toEqual([a, b, false]);
   });
 });

@@ -1,5 +1,5 @@
 import { X } from 'lucide-react';
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Language, School, SchoolClass, Term } from '../types';
 import { termLabel, termShort, termsOf } from '../utils/calculations';
 
@@ -7,6 +7,25 @@ import { termLabel, termShort, termsOf } from '../utils/calculations';
 
 export const inputCls =
   'min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 disabled:bg-slate-100 disabled:text-slate-500';
+
+/** Form handler plus its busy flag: a second click cannot save twice, and the button shows it. */
+export function useOnce(submit: (e: React.FormEvent) => Promise<unknown>) {
+  const running = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const run = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (running.current) return;
+    running.current = true;
+    setBusy(true);
+    try {
+      await submit(e);
+    } finally {
+      running.current = false;
+      setBusy(false);
+    }
+  };
+  return [run, busy] as const;
+}
 
 export const PageHeader: React.FC<{ title: string; subtitle?: string; children?: React.ReactNode }> = ({ title, subtitle, children }) => (
   <div className="no-print card p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">

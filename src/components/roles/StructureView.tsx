@@ -6,7 +6,7 @@ import { gradingOf } from '../../utils/calculations';
 import { gradesFor, levelForGrade, subjectPresets } from '../../utils/presets';
 import { isPrimaryClass, primarySubjectScale } from '../../utils/primary';
 import { newId, pick } from '../../utils/roles';
-import { Card, Empty, Field, inputCls, PageHeader, Table, tdCls, thCls } from '../ui';
+import { Card, Empty, Field, inputCls, PageHeader, Table, tdCls, thCls, useOnce } from '../ui';
 
 /** Text input saved when leaving the field, so that typing does not write at every key. */
 const Draft: React.FC<{ value: string; onSave: (v: string) => void; label: string; number?: boolean; className?: string }> = ({ value, onSave, label, number, className = '' }) => {
@@ -52,6 +52,7 @@ export const StructureView: React.FC<{ store: SchoolStore; lang: Language; selec
     onSelectClass(last);
     onToast(L(`${names.length} classe(s) créée(s) avec leurs matières`, `${names.length} class(es) created`));
   };
+  const [createClassesOnce, creating] = useOnce(createClasses);
 
   const parse = (v: string) => Number(v.replace(',', '.'));
   const saveSubject = async (s: Subject) => {
@@ -64,6 +65,7 @@ export const StructureView: React.FC<{ store: SchoolStore; lang: Language; selec
     await saveSubject({ ...meta, id: newId('sub'), classId: current.id, name: newSubject.name.trim(), coefficient: parse(newSubject.coefficient), scale: parse(newSubject.scale), teacherName: current.teacherName, customScale: true });
     setNewSubject((n) => ({ ...n, name: '' }));
   };
+  const [addSubjectOnce, adding] = useOnce(addSubject);
   const copyToLevel = async () => {
     if (!current) return;
     const targets = classes.filter((c) => c.id !== current.id && (c.grade ?? '') === (current.grade ?? '-'));
@@ -85,14 +87,14 @@ export const StructureView: React.FC<{ store: SchoolStore; lang: Language; selec
     <div className="space-y-6">
       <PageHeader title={L('Classes et matières', 'Classes and subjects')} subtitle={L('Les matières et coefficients proposés à la création sont un point de départ : tout se modifie.', 'Suggested subjects and coefficients can all be changed.')} />
       <Card title={L('Créer des classes', 'Create classes')}>
-        <form onSubmit={createClasses} className="grid sm:grid-cols-[12rem_1fr_auto] gap-3 items-end">
+        <form onSubmit={createClassesOnce} className="grid sm:grid-cols-[12rem_1fr_auto] gap-3 items-end">
           <Field label={L('Niveau', 'Level')}>
             <select value={grade} onChange={(e) => setGrade(e.target.value)} className={inputCls}>{grades.map((g) => <option key={g}>{g}</option>)}</select>
           </Field>
           <Field label={L('Divisions, séparées par des virgules', 'Sections, comma separated')}>
             <input value={suffixes} onChange={(e) => setSuffixes(e.target.value)} placeholder="A, B, C" className={inputCls} />
           </Field>
-          <button type="submit" className="btn btn-primary"><Plus className="w-4 h-4" />{L('Créer', 'Create')}</button>
+          <button type="submit" disabled={creating} className="btn btn-primary"><Plus className="w-4 h-4" />{L('Créer', 'Create')}</button>
         </form>
       </Card>
       {classes.length === 0 ? (
@@ -137,11 +139,11 @@ export const StructureView: React.FC<{ store: SchoolStore; lang: Language; selec
                   </tr>
                 ))}
               </Table>
-              <form onSubmit={addSubject} className="mt-4 pt-4 border-t border-slate-100 grid grid-cols-2 sm:grid-cols-[1fr_6rem_6rem_auto] gap-2 items-end">
+              <form onSubmit={addSubjectOnce} className="mt-4 pt-4 border-t border-slate-100 grid grid-cols-2 sm:grid-cols-[1fr_6rem_6rem_auto] gap-2 items-end">
                 <Field label={L('Nouvelle matière', 'New subject')} className="col-span-2 sm:col-span-1"><input required maxLength={100} value={newSubject.name} onChange={(e) => setNewSubject({ ...newSubject, name: e.target.value })} className={inputCls} /></Field>
                 <Field label="Coef."><input required inputMode="decimal" value={newSubject.coefficient} onChange={(e) => setNewSubject({ ...newSubject, coefficient: e.target.value })} className={inputCls} /></Field>
                 <Field label={L('Barème', 'Scale')}><input required inputMode="numeric" value={newSubject.scale} onChange={(e) => setNewSubject({ ...newSubject, scale: e.target.value })} className={inputCls} /></Field>
-                <button type="submit" className="btn btn-primary"><Plus className="w-4 h-4" />{L('Ajouter', 'Add')}</button>
+                <button type="submit" disabled={adding} className="btn btn-primary"><Plus className="w-4 h-4" />{L('Ajouter', 'Add')}</button>
               </form>
             </Card>
           )}

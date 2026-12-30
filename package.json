@@ -13,7 +13,8 @@
     "emulators": "firebase emulators:start --only auth,firestore --project demo-edunote",
     "test": "vitest run tests/unit",
     "test:rules": "vitest run tests/rules",
-    "deploy:rules": "firebase deploy --only firestore:rules --project edunote-pro-ci"
+    "deploy:rules": "firebase deploy --only firestore:rules --project edunote-pro-ci",
+    "deploy:site": "npm run build && firebase deploy --only hosting --project edunote-pro-ci"
   },
   "dependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",

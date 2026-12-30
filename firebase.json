@@ -1,7 +1,11 @@
 {
   "firestore": {
-    "database": "ai-studio-f94782d2-78c5-4a53-837b-de25fe2a1ce2",
+    "database": "(default)",
+    "location": "europe-west1",
     "rules": "firestore.rules"
+  },
+  "auth": {
+    "providers": { "anonymous": true, "emailPassword": true }
   },
   "emulators": {
     "auth": { "port": 9099, "host": "127.0.0.1" },
